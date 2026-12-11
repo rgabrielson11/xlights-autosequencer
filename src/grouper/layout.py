@@ -170,6 +170,48 @@ def find_moving_head_groups(layout: Layout) -> list[MovingHeadGroup]:
     return groups
 
 
+def custom_model_grid(model: ET.Element) -> str:
+    """Return a Custom model's node grid in the plain ``CustomModel`` format.
+
+    Fork addition. Newer xLights versions save Custom models as
+    ``CustomModelCompressed`` ("node,row,col;" entries, or
+    "node,layer,row,col;" for multi-layer models) with an empty
+    ``CustomModel``. Expand that into the classic grid string (rows split by
+    ";", cells by ",", layers by "|") so every reader of ``CustomModel``
+    keeps working. Returns "" for non-Custom models.
+    """
+    raw = model.get("CustomModel", "") or ""
+    if raw.strip():
+        return raw
+    comp = model.get("CustomModelCompressed", "") or ""
+    cells: dict[tuple[int, int, int], int] = {}
+    for tok in comp.split(";"):
+        parts = [p.strip() for p in tok.split(",")]
+        try:
+            if len(parts) == 3:
+                n, r, c = (int(x) for x in parts)
+                layer = 0
+            elif len(parts) == 4:
+                n, layer, r, c = (int(x) for x in parts)
+            else:
+                continue
+        except ValueError:
+            continue
+        cells[(layer, r, c)] = n
+    if not cells:
+        return ""
+    height = max(k[1] for k in cells) + 1
+    width = max(k[2] for k in cells) + 1
+    layers = []
+    for layer in sorted({k[0] for k in cells}):
+        rows = [
+            ",".join(str(cells.get((layer, r, c), "")) for c in range(width))
+            for r in range(height)
+        ]
+        layers.append(";".join(rows))
+    return "|".join(layers)
+
+
 def parse_layout(path: str | Path) -> Layout:
     """Parse xlights_rgbeffects.xml and return a Layout.
 
@@ -232,7 +274,7 @@ def parse_layout(path: str | Path) -> Layout:
             parm1=int(model.get("parm1", "1")),
             parm2=int(model.get("parm2", "1")),
             sub_models=sub_models,
-            custom_model=model.get("CustomModel", ""),
+            custom_model=custom_model_grid(model),
             x2=float(model.get("X2", "0.0")),
             y2=float(model.get("Y2", "0.0")),
             num_strings=int(model.get("NumStrings", "1")),

@@ -40,6 +40,10 @@ def _parse_props(root: ET.Element) -> list[dict]:
         parm1 = int(m.get("parm1", "1") or "1")
         parm2 = int(m.get("parm2", "1") or "1")
         pixel_count = max(parm1 * parm2, 1)
+        if display_as == "Custom":
+            from src.grouper.layout import custom_model_grid
+            grid = custom_model_grid(m).replace("|", ";")
+            pixel_count = max(len({c.strip() for row in grid.split(";") for c in row.split(",") if c.strip()}), 1)
         prop = {
             "name": name,
             "display_type": display_as,

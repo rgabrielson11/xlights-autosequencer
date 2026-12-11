@@ -137,7 +137,8 @@ def parse_models(rgbeffects_path: Path, controllers: dict[str, Controller]) -> l
 
         display_as = m.attrib.get("DisplayAs", "Single Line")
         if display_as == "Custom":
-            grid_str = m.attrib.get("CustomModel", "")
+            from src.grouper.layout import custom_model_grid
+            grid_str = custom_model_grid(m).split("|")[0]
             grid, gw, gh = _parse_custom_model(grid_str) if grid_str else ([], 0, 0)
             n_pix = max((max(row) for row in grid if row), default=0)
         elif display_as == "Cube":

@@ -66,7 +66,7 @@ def classify_props(props: list[Prop]) -> None:
         # Pixel count
         if p.custom_model:
             p.pixel_count = sum(
-                1 for row in p.custom_model.split(";")
+                1 for row in p.custom_model.replace("|", ";").split(";")
                 for cell in row.split(",")
                 if cell.strip()
             )
