@@ -108,3 +108,18 @@ def test_shape_override_skips_canvas_tiers():
     out = {g.name: g for g in apply_to_groups(groups, props, STYLE)}
     assert out["01_BASE_All"].prop_type == "outline"
     assert out["06_PROP_Snow"].prop_type == "radial"
+
+
+def test_exclude_from_groups_removes_prop_everywhere():
+    from types import SimpleNamespace as NS
+    from src.generator.house_style import HouseStyle, apply_to_groups
+    from src.grouper.grouper import PowerGroup
+    props = [NS(name=n) for n in ("Megatree", "Arch1", "Gingerbread Man")]
+    groups = [
+        PowerGroup(name="01_BASE_All", tier=1, members=["Megatree", "Arch1", "Gingerbread Man"], prop_type="tree"),
+        PowerGroup(name="04_BEAT_1", tier=4, members=["Gingerbread Man"], prop_type="custom"),
+    ]
+    style = HouseStyle.from_dict({"exclude_from_groups": ["Gingerbread*"], "roles": {"featured": ["Gingerbread*"]}})
+    out = apply_to_groups(groups, props, style)
+    assert all("Gingerbread Man" not in g.members for g in out)
+    assert [g.name for g in out] == ["01_BASE_All"]

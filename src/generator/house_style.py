@@ -44,6 +44,10 @@ class HouseStyle:
     ensemble: list[str] = field(default_factory=list)
     prop_shapes: dict[str, str] = field(default_factory=dict)
     extra_groups: list[dict[str, Any]] = field(default_factory=list)
+    # Props kept out of every power group (so no section/beat/whole-house
+    # effects land on them), e.g. a singing-face prop that should only carry
+    # its Faces effect. Vocal placements work on props directly, not groups.
+    exclude_from_groups: list[str] = field(default_factory=list)
     effects_by_shape: dict[str, dict[str, float]] = field(default_factory=dict)
     prop_effects: dict[str, dict[str, float]] = field(default_factory=dict)
     # Share of the final score that comes from the house-style table (0-1).
@@ -65,6 +69,7 @@ class HouseStyle:
             ensemble=list(roles.get("ensemble", [])),
             prop_shapes=dict(data.get("prop_shapes", {}) or {}),
             extra_groups=list(data.get("extra_groups", []) or []),
+            exclude_from_groups=list(data.get("exclude_from_groups", []) or []),
             effects_by_shape={k: dict(v) for k, v in (data.get("effects_by_shape", {}) or {}).items()},
             prop_effects={k: dict(v) for k, v in (data.get("prop_effects", {}) or {}).items()},
             weight=float(rotation.get("weight", 0.25)),
@@ -196,6 +201,13 @@ def apply_to_groups(groups: list, props: list, style: HouseStyle | None = None) 
 
     from src.grouper.grouper import PowerGroup
     from src.grouper.layout import dominant_prop_type
+
+    # Excluded props leave every group first, and are never added back below.
+    if style.exclude_from_groups:
+        for g in groups:
+            g.members = [m for m in g.members if not style.matches(m, style.exclude_from_groups)]
+        groups = [g for g in groups if g.members]
+        props = [p for p in props if not style.matches(p.name, style.exclude_from_groups)]
 
     by_name = {p.name: p for p in props}
     names = [p.name for p in props]
