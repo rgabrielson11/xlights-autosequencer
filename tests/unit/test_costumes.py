@@ -71,3 +71,39 @@ def test_cut_points_follow_lyric_lines_with_bar_fallback():
     pts = hold_cut_points(lines, words, beats, bars, 60000, 4)
     assert pts[:3] == [4000, 11000, 20000]        # line starts snapped; 11300 merged; vocals stop at 20000
     assert pts[3:] == [28000, 36000, 44000, 52000]  # instrumental: every 4 bars after the vocals stop
+
+
+def test_motifs_highlights_pulse_and_wave():
+    from src.generator.house_style import apply_motifs
+    st = HouseStyle.from_dict({
+        "highlights": {"props": ["Fence"], "effects": {"On": 1, "Wave": 1}},
+        "motifs": {"beat_pulse": {"group": "08_HERO_Megatree"},
+                   "wave": {"props": ["Arch*"], "group": "06_PROP_Arch", "tail_steps": 2}}})
+    props = [NS(name="Fence", norm_x=0.5), NS(name="Arch2", norm_x=0.9), NS(name="Arch1", norm_x=0.1)]
+    theme = NS(palette=["#FF0000", "#FFFFFF"])
+    quiet = NS(section=NS(start_ms=0, end_ms=4000, energy_score=20), theme=theme,
+               group_effects={"06_PROP_Arch": ["old"], "08_HERO_Megatree": ["keep"]})
+    loud = NS(section=NS(start_ms=4000, end_ms=8000, energy_score=80), theme=theme,
+              group_effects={"08_HERO_Megatree": ["old"], "06_PROP_Arch": ["keep"]})
+    beats = list(range(0, 8001, 500)); bars = list(range(0, 8001, 2000))
+    c = apply_motifs([quiet, loud], props, beats, bars, [2000, 6000], st)
+    assert c["highlight"] == 4 and c["beat_pulse"] == 8 and c["wave"] == 4
+    assert quiet.group_effects["06_PROP_Arch"] == [] and quiet.group_effects["08_HERO_Megatree"] == ["keep"]
+    assert loud.group_effects["06_PROP_Arch"] == ["keep"]
+    pulses = loud.group_effects["08_HERO_Megatree"]
+    assert pulses[0].parameters["E_TEXTCTRL_Eff_On_Start"] == "100" and pulses[1].parameters["E_TEXTCTRL_Eff_On_Start"] == "70"
+    first_bar = sorted((p.start_ms, p.model_or_group) for k in ("Arch1", "Arch2") for p in quiet.group_effects[k] if p.start_ms < 2000)
+    assert [n for _, n in first_bar] == ["Arch1", "Arch2"]   # left to right on bar 1
+    fence = quiet.group_effects["Fence"]
+    assert [(p.start_ms, p.end_ms) for p in fence] == [(0, 2000), (2000, 4000)] and fence[0].effect_name != fence[1].effect_name
+
+
+def test_highlights_and_washes_keep_out_of_groups():
+    from src.generator.house_style import apply_to_groups
+    from src.grouper.grouper import PowerGroup
+    st = HouseStyle.from_dict({"highlights": {"props": ["Fence"]}, "keep_out_of_house_washes": ["Megatree"]})
+    groups = [PowerGroup(name="01_BASE_All", tier=1, members=["Fence", "Megatree", "Wreath"]),
+              PowerGroup(name="08_HERO_Megatree", tier=8, members=["Megatree"]),
+              PowerGroup(name="06_PROP_Line", tier=6, members=["Fence"])]
+    out = {g.name: g.members for g in apply_to_groups(groups, [NS(name=n) for n in ("Fence", "Megatree", "Wreath")], st)}
+    assert out == {"01_BASE_All": ["Wreath"], "08_HERO_Megatree": ["Megatree"]}

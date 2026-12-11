@@ -57,6 +57,14 @@ class HouseStyle:
     # chunks that each change (palette rotates; whole-house layers take
     # turns). 0 = off (upstream: base/sustained effects span the section).
     max_hold_bars: int = 0
+    # Props kept out of the whole-house/beat groups (tiers 1-5) only; they
+    # keep their own prop/hero groups (tiers 6-8).
+    keep_out_of_house_washes: list[str] = field(default_factory=list)
+    # Highlight props ({"props": [...], "effects": {name: weight}}): out of
+    # every group, sequenced directly, changing effect per lyric line.
+    highlights: dict[str, Any] = field(default_factory=dict)
+    # Per-section motifs, e.g. {"beat_pulse": {...}, "wave": {...}}.
+    motifs: dict[str, Any] = field(default_factory=dict)
     effects_by_shape: dict[str, dict[str, float]] = field(default_factory=dict)
     prop_effects: dict[str, dict[str, float]] = field(default_factory=dict)
     # Share of the final score that comes from the house-style table (0-1).
@@ -82,6 +90,9 @@ class HouseStyle:
             costumes={k: dict(v) for k, v in (data.get("costumes", {}) or {}).items()},
             split_faces_at_sections=bool(data.get("split_faces_at_sections", False)),
             max_hold_bars=int(data.get("max_hold_bars", 0) or 0),
+            keep_out_of_house_washes=list(data.get("keep_out_of_house_washes", []) or []),
+            highlights=dict(data.get("highlights", {}) or {}),
+            motifs=dict(data.get("motifs", {}) or {}),
             effects_by_shape={k: dict(v) for k, v in (data.get("effects_by_shape", {}) or {}).items()},
             prop_effects={k: dict(v) for k, v in (data.get("prop_effects", {}) or {}).items()},
             weight=float(rotation.get("weight", 0.25)),
@@ -215,11 +226,17 @@ def apply_to_groups(groups: list, props: list, style: HouseStyle | None = None) 
     from src.grouper.layout import dominant_prop_type
 
     # Excluded props leave every group first, and are never added back below.
-    if style.exclude_from_groups:
+    excluded = list(style.exclude_from_groups) + list(style.highlights.get("props", []) or [])
+    if excluded:
         for g in groups:
-            g.members = [m for m in g.members if not style.matches(m, style.exclude_from_groups)]
+            g.members = [m for m in g.members if not style.matches(m, excluded)]
         groups = [g for g in groups if g.members]
-        props = [p for p in props if not style.matches(p.name, style.exclude_from_groups)]
+        props = [p for p in props if not style.matches(p.name, excluded)]
+    if style.keep_out_of_house_washes:
+        for g in groups:
+            if g.tier <= 5:
+                g.members = [m for m in g.members if not style.matches(m, style.keep_out_of_house_washes)]
+        groups = [g for g in groups if g.members]
 
     by_name = {p.name: p for p in props}
     names = [p.name for p in props]
@@ -449,3 +466,127 @@ def break_long_holds(group_effects: dict[str, list], cut_points: list[int], min_
                 out.append(q)
         group_effects[gname] = out
     return split
+
+
+# ── highlights and motifs (fork) ─────────────────────────────────────────
+
+def _spans(start: int, end: int, cut_points: list[int], min_len: int = 1200) -> list[tuple[int, int]]:
+    cuts = [c for c in cut_points if start + min_len <= c <= end - min_len]
+    edges = [start] + cuts + [end]
+    return [(a, b) for a, b in zip(edges, edges[1:]) if b > a]
+
+
+def _rot(pal: list[str], k: int) -> list[str]:
+    return pal[k % len(pal):] + pal[:k % len(pal)] if pal else ["#FFFFFF"]
+
+
+def _seeded(key: str) -> int:
+    import hashlib
+    return int(hashlib.sha1(key.encode()).hexdigest()[:8], 16)
+
+
+def apply_motifs(assignments: list, props: list, beat_times: list[int], bar_times: list[int],
+                 cut_points: list[int], style: HouseStyle | None, variant_library: Any = None,
+                 seed: int = 0) -> dict[str, int]:
+    """Highlight props per lyric line, Megatree beat pulses, arch waves.
+
+    Writes into each assignment's group_effects. Returns counts placed.
+    """
+    import bisect
+    from src.generator.models import EffectPlacement
+
+    counts = {"highlight": 0, "beat_pulse": 0, "wave": 0}
+    if style is None or not assignments:
+        return counts
+    beats = sorted(int(t) for t in beat_times)
+    bars = sorted(int(t) for t in bar_times)
+    names = {p.name: p for p in props}
+    energies = sorted(a.section.energy_score for a in assignments)
+    median = energies[len(energies) // 2]
+
+    hl = style.highlights or {}
+    hl_props = [n for n in names if style.matches(n, list(hl.get("props", []) or []))]
+    hl_table = dict(hl.get("effects", {}) or {"Single Strand": 3, "Wave": 2, "On": 1.5, "Twinkle": 1,
+                                                  "Marquee": 1, "Color Wash": 1})
+
+    def pick_effect(key: str, avoid: str | None) -> str:
+        items = [(e, w) for e, w in hl_table.items() if e != avoid] or list(hl_table.items())
+        tot = sum(w for _, w in items); r = (_seeded(key) % 10000) / 10000 * tot
+        for e, w in items:
+            r -= w
+            if r <= 0:
+                return e
+        return items[-1][0]
+
+    def variant_params(effect: str, key: str) -> dict:
+        if variant_library is None:
+            return {}
+        vs = sorted(variant_library.query(base_effect=effect), key=lambda v: v.name)
+        return dict(vs[_seeded(key) % len(vs)].parameter_overrides) if vs else {}
+
+    bp = style.motifs.get("beat_pulse") or {}
+    wv = style.motifs.get("wave") or {}
+    wave_props = sorted((p for p in props if style.matches(p.name, list(wv.get("props", []) or []))),
+                        key=lambda p: (getattr(p, "norm_x", 0.0) or 0.0))
+
+    for si, a in enumerate(assignments):
+        sec = a.section; s0, s1 = int(sec.start_ms), int(sec.end_ms)
+        pal = list(getattr(a.theme, "palette", []) or []) or ["#FFFFFF"]
+        spans = _spans(s0, s1, cut_points)
+        loud = sec.energy_score >= median
+
+        # Highlights: one effect per lyric line, the same on every highlight prop.
+        prev = None
+        for k, (t0, t1) in enumerate(spans):
+            if not hl_props:
+                break
+            eff = pick_effect(f"{seed}:{si}:{k}:hl", prev); prev = eff
+            params = variant_params(eff, f"{seed}:{si}:{k}:{eff}")
+            colors = _rot(pal, k)[:3]
+            for n in hl_props:
+                a.group_effects.setdefault(n, []).append(EffectPlacement(
+                    effect_name=eff, xlights_id=eff, model_or_group=n, start_ms=t0, end_ms=t1,
+                    parameters=dict(params), color_palette=list(colors),
+                    fade_in_ms=150 if k == 0 else 0, fade_out_ms=150 if t1 == s1 else 0))
+                counts["highlight"] += 1
+
+        sb = [b for b in beats if s0 <= b < s1]
+        # Beat pulse on loud sections (replaces the target group's own effects there).
+        target = bp.get("group")
+        if bp and target and loud and sb:
+            a.group_effects[target] = []
+            bar_set = set(bars)
+            for i, b in enumerate(sb):
+                nb = sb[i + 1] if i + 1 < len(sb) else min(s1, b + (sb[i] - sb[i - 1] if i else 500))
+                k = max(0, bisect.bisect_right([sp[0] for sp in spans], b) - 1)
+                down = any(abs(b - x) < 60 for x in bar_set)
+                a.group_effects[target].append(EffectPlacement(
+                    effect_name="On", xlights_id="On", model_or_group=target, start_ms=b, end_ms=nb,
+                    parameters={"E_TEXTCTRL_Eff_On_Start": "100" if down else str(bp.get("offbeat", 70)),
+                                "E_TEXTCTRL_Eff_On_End": "0"},
+                    color_palette=[_rot(pal, k)[0]]))
+                counts["beat_pulse"] += 1
+
+        # Wave across ordered props on the other sections (replaces their group's effects).
+        wgroup = wv.get("group")
+        sbars = [b for b in bars if s0 <= b < s1]
+        if wv and wave_props and not loud and len(sbars) >= 1:
+            if wgroup:
+                a.group_effects[wgroup] = []
+            edges = sbars + [s1]
+            for j, (b0, b1) in enumerate(zip(edges, edges[1:])):
+                if b1 - b0 < 400:
+                    continue
+                order = wave_props if j % 2 == 0 else list(reversed(wave_props))
+                step = (b1 - b0) / (len(order) + 1)
+                k = max(0, bisect.bisect_right([sp[0] for sp in spans], b0) - 1)
+                for i, p in enumerate(order):
+                    st = int(b0 + i * step); en = min(s1, int(st + step * float(wv.get("tail_steps", 4))))
+                    if en - st < 50:
+                        continue
+                    a.group_effects.setdefault(p.name, []).append(EffectPlacement(
+                        effect_name="On", xlights_id="On", model_or_group=p.name, start_ms=st, end_ms=en,
+                        parameters={"E_TEXTCTRL_Eff_On_Start": "100", "E_TEXTCTRL_Eff_On_End": "0"},
+                        color_palette=[_rot(pal, k)[0]]))
+                    counts["wave"] += 1
+    return counts
