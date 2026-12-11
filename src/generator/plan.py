@@ -423,6 +423,11 @@ def build_plan(
     # 5b+. Fork: singing-prop costumes (subModel colors per section) and
     # section-split Faces, from the house style profile.
     _hs = _house_style_for(config)
+    if _hs is not None and _hs.max_hold_bars > 0:
+        from src.generator.house_style import break_long_holds
+        _bar_times = [m.time_ms for m in (hierarchy.bars.marks if hierarchy.bars else [])]
+        _n_split = sum(break_long_holds(a.group_effects, _bar_times, _hs.max_hold_bars) for a in assignments)
+        logger.info("house style: split %d long holds into %d-bar chunks", _n_split, _hs.max_hold_bars)
     if _hs is not None and (_hs.costumes or _hs.split_faces_at_sections):
         from src.generator.house_style import place_costumes, split_faces_at_sections
         _secs = [a.section for a in assignments]

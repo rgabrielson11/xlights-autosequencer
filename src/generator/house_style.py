@@ -53,6 +53,10 @@ class HouseStyle:
     costumes: dict[str, dict[str, Any]] = field(default_factory=dict)
     # Split long Faces effects at section boundaries (at a gap between words).
     split_faces_at_sections: bool = False
+    # Break any effect held longer than this many bars into bar-aligned
+    # chunks that each change (palette rotates; whole-house layers take
+    # turns). 0 = off (upstream: base/sustained effects span the section).
+    max_hold_bars: int = 0
     effects_by_shape: dict[str, dict[str, float]] = field(default_factory=dict)
     prop_effects: dict[str, dict[str, float]] = field(default_factory=dict)
     # Share of the final score that comes from the house-style table (0-1).
@@ -77,6 +81,7 @@ class HouseStyle:
             exclude_from_groups=list(data.get("exclude_from_groups", []) or []),
             costumes={k: dict(v) for k, v in (data.get("costumes", {}) or {}).items()},
             split_faces_at_sections=bool(data.get("split_faces_at_sections", False)),
+            max_hold_bars=int(data.get("max_hold_bars", 0) or 0),
             effects_by_shape={k: dict(v) for k, v in (data.get("effects_by_shape", {}) or {}).items()},
             prop_effects={k: dict(v) for k, v in (data.get("prop_effects", {}) or {}).items()},
             weight=float(rotation.get("weight", 0.25)),
@@ -297,10 +302,11 @@ def place_costumes(props: list, sections: list, duration_ms: int, style: HouseSt
         if not parts:
             log.warning("costume for %s: none of its parts are subModels of the model", model)
             continue
+        part_spans = [(0, duration_ms)] if spec.get("whole_song") else spans
         steady = set(spec.get("steady") or [])
         looks = [l for l in (spec.get("looks") or ["steady", "sparkle", "shimmer"]) if l in _COSTUME_LOOKS] or ["steady"]
         out = []
-        for i, (start, end) in enumerate(spans):
+        for i, (start, end) in enumerate(part_spans):
             if end <= start:
                 continue
             look = _COSTUME_LOOKS[looks[i % len(looks)]]
@@ -340,3 +346,59 @@ def split_faces_at_sections(placements: list, boundaries: list[int], words: list
             q = copy.copy(p); q.parameters = dict(p.parameters); q.start_ms, q.end_ms = a, b
             out.append(q)
     return out
+
+
+# ── break long holds (fork) ──────────────────────────────────────────────
+
+_HOLD_EXEMPT = {"Off", "Faces", "Text", "Pictures", "Video"}
+
+
+def break_long_holds(group_effects: dict[str, list], bar_times: list[int], max_bars: int,
+                     exempt_groups: set[str] | None = None) -> int:
+    """Split placements longer than ``max_bars`` bars at bar lines, varying each chunk.
+
+    Chunk k rotates the palette by k (new lead color). On 01_BASE_All the
+    stacked composite layers (layer != 0) take turns: chunk k keeps a layer
+    only when (layer + k) is even, so the whole-house stack changes every
+    chunk instead of holding all layers for the whole section. Fades stay
+    on the true first/last chunk only. Returns the number of placements split.
+    """
+    import copy
+    if max_bars <= 0 or len(bar_times) < 2:
+        return 0
+    bars = sorted(int(t) for t in bar_times)
+    exempt_groups = exempt_groups or set()
+    split = 0
+    for gname, placements in group_effects.items():
+        if gname in exempt_groups:
+            continue
+        out = []
+        for p in placements:
+            if p.effect_name in _HOLD_EXEMPT or getattr(p, "submodel", None):
+                out.append(p); continue
+            inside = [b for b in bars if p.start_ms < b < p.end_ms]
+            if len(inside) < max_bars:
+                out.append(p); continue
+            cuts = inside[max_bars - 1::max_bars]
+            # never leave a stub shorter than half a chunk at the end
+            if cuts and len([b for b in inside if b > cuts[-1]]) < max_bars // 2:
+                cuts = cuts[:-1]
+            if not cuts:
+                out.append(p); continue
+            edges = [p.start_ms] + cuts + [p.end_ms]
+            split += 1
+            stack_layer = gname.startswith("01_BASE_All") and getattr(p, "layer", 0) != 0
+            for k, (a, b) in enumerate(zip(edges, edges[1:])):
+                if stack_layer and (getattr(p, "layer", 0) + k) % 2:
+                    continue
+                q = copy.copy(p)
+                q.parameters = dict(p.parameters)
+                q.value_curves = dict(p.value_curves)
+                pal = list(p.color_palette)
+                q.color_palette = pal[k % len(pal):] + pal[:k % len(pal)] if pal else pal
+                q.start_ms, q.end_ms = a, b
+                q.fade_in_ms = p.fade_in_ms if k == 0 else 0
+                q.fade_out_ms = p.fade_out_ms if b == p.end_ms else 0
+                out.append(q)
+        group_effects[gname] = out
+    return split

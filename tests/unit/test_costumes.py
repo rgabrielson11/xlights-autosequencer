@@ -35,3 +35,28 @@ def test_submodel_layers_do_not_trim_model_layer():
     hat = EffectPlacement(effect_name="On", xlights_id="On", model_or_group="GBM", start_ms=0, end_ms=10000, submodel="Hat")
     out = _remove_overlaps_per_layer([face, hat])
     assert {(p.effect_name, p.end_ms) for p in out} == {("Faces", 10000), ("On", 10000)}
+
+
+def test_whole_song_costume_is_one_steady_span():
+    st = HouseStyle.from_dict({"costumes": {"GBM": {"parts": {"Hat": "#FF0000"}, "whole_song": True,
+                                                    "looks": ["steady", "sparkle"]}}})
+    out = place_costumes([PROP], SECS, 13000, st)["GBM"]
+    assert [(p.start_ms, p.end_ms, p.music_sparkles) for p in out] == [(0, 13000, 0)]
+
+
+def test_break_long_holds_splits_and_varies():
+    from src.generator.house_style import break_long_holds
+    bars = list(range(0, 40001, 2000))  # 2 s bars
+    wash = EffectPlacement(effect_name="Color Wash", xlights_id="Color Wash", model_or_group="08_HERO_FYTree",
+                           start_ms=0, end_ms=32000, color_palette=["#FF0000", "#00FF00"], fade_in_ms=500, fade_out_ms=700)
+    stack = EffectPlacement(effect_name="Pinwheel", xlights_id="Pinwheel", model_or_group="01_BASE_All",
+                            start_ms=0, end_ms=32000, color_palette=["#FFFFFF"], layer=1)
+    face = EffectPlacement(effect_name="Faces", xlights_id="Faces", model_or_group="GBM", start_ms=0, end_ms=32000)
+    ge = {"08_HERO_FYTree": [wash], "01_BASE_All": [stack], "GBM": [face]}
+    assert break_long_holds(ge, bars, 4) == 2
+    w = ge["08_HERO_FYTree"]
+    assert [(p.start_ms, p.end_ms) for p in w] == [(0, 8000), (8000, 16000), (16000, 24000), (24000, 32000)]
+    assert [p.color_palette[0] for p in w] == ["#FF0000", "#00FF00", "#FF0000", "#00FF00"]
+    assert (w[0].fade_in_ms, w[0].fade_out_ms, w[-1].fade_out_ms, w[1].fade_in_ms) == (500, 0, 700, 0)
+    assert [(p.start_ms, p.end_ms) for p in ge["01_BASE_All"]] == [(8000, 16000), (24000, 32000)]
+    assert ge["GBM"] == [face]
