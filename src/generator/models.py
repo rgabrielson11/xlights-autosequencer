@@ -142,6 +142,9 @@ class EffectPlacement:
     # its own base wash instead of over it. Both confirmed sightings agree:
     # LOWER numbers render in FRONT, no exceptions found yet.
     layer: int = 0
+    # Fork: target a subModel of model_or_group (xLights SubModelEffectLayer),
+    # e.g. a singing prop's Hat/Scarf/Cuffs. None -> the model itself.
+    submodel: Optional[str] = None
     # Explicit B_CHOICE_BufferStyle for this placement, taking precedence over
     # the tier-based convention in xsq_writer._buffer_style_for_placement.
     # None -> tier convention applies unchanged (every placement except the

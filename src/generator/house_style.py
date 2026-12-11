@@ -48,6 +48,11 @@ class HouseStyle:
     # effects land on them), e.g. a singing-face prop that should only carry
     # its Faces effect. Vocal placements work on props directly, not groups.
     exclude_from_groups: list[str] = field(default_factory=list)
+    # Per-prop subModel colors, e.g. {"Gingerbread Man": {"parts": {"Hat": "#FF0000"},
+    # "steady": ["Body Outline"], "looks": ["steady", "sparkle", "shimmer"]}}.
+    costumes: dict[str, dict[str, Any]] = field(default_factory=dict)
+    # Split long Faces effects at section boundaries (at a gap between words).
+    split_faces_at_sections: bool = False
     effects_by_shape: dict[str, dict[str, float]] = field(default_factory=dict)
     prop_effects: dict[str, dict[str, float]] = field(default_factory=dict)
     # Share of the final score that comes from the house-style table (0-1).
@@ -70,6 +75,8 @@ class HouseStyle:
             prop_shapes=dict(data.get("prop_shapes", {}) or {}),
             extra_groups=list(data.get("extra_groups", []) or []),
             exclude_from_groups=list(data.get("exclude_from_groups", []) or []),
+            costumes={k: dict(v) for k, v in (data.get("costumes", {}) or {}).items()},
+            split_faces_at_sections=bool(data.get("split_faces_at_sections", False)),
             effects_by_shape={k: dict(v) for k, v in (data.get("effects_by_shape", {}) or {}).items()},
             prop_effects={k: dict(v) for k, v in (data.get("prop_effects", {}) or {}).items()},
             weight=float(rotation.get("weight", 0.25)),
@@ -255,3 +262,81 @@ def apply_to_groups(groups: list, props: list, style: HouseStyle | None = None) 
             g.prop_type = shape
 
     return groups
+
+
+# ── singing-prop costumes (fork) ─────────────────────────────────────────
+
+# A "look" keeps the part's own color fully lit and only changes texture,
+# so the costume never goes dark; it changes at every section boundary.
+_COSTUME_LOOKS: dict[str, dict[str, Any]] = {
+    "steady": {"parameters": {}, "music_sparkles": 0},
+    "sparkle": {"parameters": {}, "music_sparkles": 40},
+    "shimmer": {"parameters": {"E_CHECKBOX_On_Shimmer": "1"}, "music_sparkles": 0},
+}
+
+
+def place_costumes(props: list, sections: list, duration_ms: int, style: HouseStyle | None) -> dict[str, list]:
+    """On effects per costume part (subModel), one per section, looks rotating by section."""
+    from src.generator.models import EffectPlacement
+
+    result: dict[str, list] = {}
+    if style is None or not style.costumes:
+        return result
+    spans = sorted((int(s.start_ms), int(s.end_ms)) for s in sections) or [(0, duration_ms)]
+    # Cover the whole song: stretch the first/last section to the song edges
+    # and close gaps by extending each span to the next one's start.
+    spans[0] = (0, spans[0][1]); spans[-1] = (spans[-1][0], max(spans[-1][1], duration_ms))
+    spans = [(a, spans[i + 1][0] if i + 1 < len(spans) else b) for i, (a, b) in enumerate(spans)]
+    by_name = {p.name: p for p in props}
+    for model, spec in style.costumes.items():
+        prop = by_name.get(model)
+        if prop is None:
+            continue
+        available = {sm.name for sm in getattr(prop, "sub_models", []) or []}
+        parts = {k: v for k, v in (spec.get("parts") or {}).items() if k in available}
+        if not parts:
+            log.warning("costume for %s: none of its parts are subModels of the model", model)
+            continue
+        steady = set(spec.get("steady") or [])
+        looks = [l for l in (spec.get("looks") or ["steady", "sparkle", "shimmer"]) if l in _COSTUME_LOOKS] or ["steady"]
+        out = []
+        for i, (start, end) in enumerate(spans):
+            if end <= start:
+                continue
+            look = _COSTUME_LOOKS[looks[i % len(looks)]]
+            for part, color in parts.items():
+                lk = _COSTUME_LOOKS["steady"] if part in steady else look
+                out.append(EffectPlacement(
+                    effect_name="On", xlights_id="On", model_or_group=model,
+                    start_ms=start, end_ms=end, parameters=dict(lk["parameters"]),
+                    color_palette=[color], music_sparkles=lk["music_sparkles"],
+                    sparkle_color="#FFFFFF" if lk["music_sparkles"] else None,
+                    submodel=part,
+                ))
+        result[model] = out
+    return result
+
+
+def split_faces_at_sections(placements: list, boundaries: list[int], words: list[dict] | None) -> list:
+    """Split Faces placements at section boundaries, moved to the nearest gap between words."""
+    import copy
+    gaps = []
+    ws = sorted(words or [], key=lambda w: w["start_ms"])
+    for a, b in zip(ws, ws[1:]):
+        if b["start_ms"] > a["end_ms"]:
+            gaps.append((a["end_ms"] + b["start_ms"]) // 2)
+    out = []
+    for p in placements:
+        if p.effect_name != "Faces":
+            out.append(p); continue
+        cuts = []
+        for b in boundaries:
+            if p.start_ms < b < p.end_ms:
+                c = min(gaps, key=lambda g: abs(g - b)) if gaps else b
+                if p.start_ms + 500 < c < p.end_ms - 500 and abs(c - b) <= 4000:
+                    cuts.append(c)
+        edges = [p.start_ms] + sorted(set(cuts)) + [p.end_ms]
+        for a, b in zip(edges, edges[1:]):
+            q = copy.copy(p); q.parameters = dict(p.parameters); q.start_ms, q.end_ms = a, b
+            out.append(q)
+    return out

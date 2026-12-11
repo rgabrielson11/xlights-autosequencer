@@ -420,6 +420,19 @@ def build_plan(
         ).items():
             vocal_effects.setdefault(gname, []).extend(placements)
 
+    # 5b+. Fork: singing-prop costumes (subModel colors per section) and
+    # section-split Faces, from the house style profile.
+    _hs = _house_style_for(config)
+    if _hs is not None and (_hs.costumes or _hs.split_faces_at_sections):
+        from src.generator.house_style import place_costumes, split_faces_at_sections
+        _secs = [a.section for a in assignments]
+        if _hs.split_faces_at_sections and _secs:
+            _bounds = sorted({int(s.start_ms) for s in _secs})[1:]
+            for _n in list(vocal_effects):
+                vocal_effects[_n] = split_faces_at_sections(vocal_effects[_n], _bounds, config.vocal_words)
+        for _n, _ps in place_costumes(effect_props, _secs, hierarchy.duration_ms, _hs).items():
+            vocal_effects.setdefault(_n, []).extend(_ps)
+
     # 5c. Imported video on a matrix (config.video_path). Song-scoped,
     # same rationale as vocal_effects. Used as uploaded — no rescale/rename;
     # that was built for a since-abandoned YouTube-pull-and-rescale flow.

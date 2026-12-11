@@ -863,7 +863,11 @@ def write_xsq(
 
         # Group placements by layer index.  Layer 0 = primary effect; layer 1+ = accent overlays.
         layers_map: dict[int, list] = {}
+        submodel_map: dict[str, list] = {}
         for p in placements:
+            if getattr(p, "submodel", None):
+                submodel_map.setdefault(p.submodel, []).append(p)
+                continue
             layers_map.setdefault(getattr(p, "layer", 0), []).append(p)
 
         # 01_BASE_All is a whole-house wash group — render as a single unified canvas.
@@ -889,6 +893,26 @@ def write_xsq(
                 # Apply audio offset shift for section preview (spec 049).
                 # We do NOT mutate the EffectPlacement — shift is serialization-only.
                 offset = audio_offset_ms if audio_offset_ms is not None else 0
+                effect_el.set("startTime", str(p.start_ms - offset))
+                effect_el.set("endTime", str(p.end_ms - offset))
+                effect_el.set("palette", str(palette_idx))
+                effect_el.set("selected", "0")
+
+        # Fork: subModel effects, written like xLights does -- a
+        # <SubModelEffectLayer name=...> per subModel after the model's own
+        # layers (a model with only subModel effects still gets one empty
+        # <EffectLayer>, as xLights writes it).
+        if submodel_map and not layers_map:
+            ET.SubElement(model_el, "EffectLayer")
+        for sm_name, sm_placements in submodel_map.items():
+            sm_el = ET.SubElement(model_el, "SubModelEffectLayer")
+            sm_el.set("name", sm_name)
+            for p in sorted(sm_placements, key=lambda p: p.start_ms):
+                effect_el = ET.SubElement(sm_el, "Effect")
+                ref_idx, palette_idx = placement_cache.get(id(p), (0, 0))
+                offset = audio_offset_ms if audio_offset_ms is not None else 0
+                effect_el.set("ref", str(ref_idx))
+                effect_el.set("name", p.effect_name)
                 effect_el.set("startTime", str(p.start_ms - offset))
                 effect_el.set("endTime", str(p.end_ms - offset))
                 effect_el.set("palette", str(palette_idx))
@@ -1594,9 +1618,10 @@ def _remove_overlaps_per_layer(placements: list[EffectPlacement]) -> list[Effect
     longer base effect.
     """
     from collections import defaultdict
-    by_layer: dict[int, list[EffectPlacement]] = defaultdict(list)
+    by_layer: dict[tuple, list[EffectPlacement]] = defaultdict(list)
     for p in placements:
-        by_layer[getattr(p, "layer", 0)].append(p)
+        # Fork: subModel layers are separate timelines from the model's own.
+        by_layer[(getattr(p, "submodel", None) or "", getattr(p, "layer", 0))].append(p)
     result: list[EffectPlacement] = []
     for layer_placements in by_layer.values():
         result.extend(_remove_overlaps(layer_placements))

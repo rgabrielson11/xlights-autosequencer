@@ -1,0 +1,37 @@
+"""Fork: singing-prop costumes (subModel On effects) and section-split Faces."""
+from types import SimpleNamespace as NS
+from src.generator.house_style import HouseStyle, place_costumes, split_faces_at_sections
+from src.generator.models import EffectPlacement
+from src.generator.xsq_writer import _remove_overlaps_per_layer
+
+STYLE = HouseStyle.from_dict({"costumes": {"GBM": {
+    "parts": {"Body": "#804000", "Hat": "#FF0000", "Missing": "#000000"},
+    "steady": ["Body"], "looks": ["steady", "sparkle", "shimmer"]}}})
+PROP = NS(name="GBM", sub_models=[NS(name="Body"), NS(name="Hat")])
+SECS = [NS(start_ms=1000, end_ms=5000), NS(start_ms=5000, end_ms=9000), NS(start_ms=9500, end_ms=12000)]
+
+
+def test_costume_covers_song_per_section_and_rotates_looks():
+    out = place_costumes([PROP], SECS, 13000, STYLE)["GBM"]
+    hats = sorted((p for p in out if p.submodel == "Hat"), key=lambda p: p.start_ms)
+    assert [(p.start_ms, p.end_ms) for p in hats] == [(0, 5000), (5000, 9500), (9500, 13000)]
+    assert [p.music_sparkles for p in hats] == [0, 40, 0]
+    assert hats[2].parameters.get("E_CHECKBOX_On_Shimmer") == "1"
+    body = [p for p in out if p.submodel == "Body"]
+    assert all(p.music_sparkles == 0 and not p.parameters for p in body)
+    assert not any(p.submodel == "Missing" for p in out)
+    assert {p.color_palette[0] for p in body} == {"#804000"}
+
+
+def test_faces_split_at_word_gap_near_boundary():
+    f = EffectPlacement(effect_name="Faces", xlights_id="Faces", model_or_group="GBM", start_ms=0, end_ms=20000)
+    words = [{"start_ms": 1000, "end_ms": 9800}, {"start_ms": 10400, "end_ms": 19000}]
+    parts = split_faces_at_sections([f], [10000], words)
+    assert [(p.start_ms, p.end_ms) for p in parts] == [(0, 10100), (10100, 20000)]
+
+
+def test_submodel_layers_do_not_trim_model_layer():
+    face = EffectPlacement(effect_name="Faces", xlights_id="Faces", model_or_group="GBM", start_ms=0, end_ms=10000)
+    hat = EffectPlacement(effect_name="On", xlights_id="On", model_or_group="GBM", start_ms=0, end_ms=10000, submodel="Hat")
+    out = _remove_overlaps_per_layer([face, hat])
+    assert {(p.effect_name, p.end_ms) for p in out} == {("Faces", 10000), ("On", 10000)}
