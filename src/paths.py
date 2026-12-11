@@ -153,11 +153,17 @@ def _repo_root() -> Path:
 
 def get_committed_layout_xml_path() -> Path:
     """Return the repo-committed xlights_rgbeffects.xml (the one, fixed layout)."""
+    override = os.environ.get("XLIGHT_LAYOUT_DIR")
+    if override and (Path(override) / "xlights_rgbeffects.xml").exists():
+        return Path(override) / "xlights_rgbeffects.xml"
     return _repo_root() / "layout" / "xlights_rgbeffects.xml"
 
 
 def get_committed_networks_xml_path() -> Path:
     """Return the repo-committed xlights_networks.xml."""
+    override = os.environ.get("XLIGHT_LAYOUT_DIR")
+    if override and (Path(override) / "xlights_networks.xml").exists():
+        return Path(override) / "xlights_networks.xml"
     return _repo_root() / "layout" / "xlights_networks.xml"
 
 
