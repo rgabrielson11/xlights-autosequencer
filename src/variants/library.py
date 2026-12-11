@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -15,6 +16,49 @@ logger = logging.getLogger(__name__)
 
 _BUILTIN_DIR = Path(__file__).parent / "builtins"
 _DEFAULT_CUSTOM_DIR = Path.home() / ".xlight" / "custom_variants"
+
+
+# Fork: a Shader variant only renders if its .fs file is in the show folder's
+# Shaders/ directory (xLights resolves "Shaders/<name>.fs" against the show
+# folder). When XLIGHT_LAYOUT_DIR points at a real show folder, drop Shader
+# variants whose file is missing so generated sequences never reference
+# absent shaders. Matching is case-insensitive (xLights runs on Windows).
+# XLIGHT_SHADER_CHECK=off disables the check.
+_SHADER_FILE_PARAM = "E_0FILEPICKERCTRL_IFS"
+
+
+def _available_shader_files() -> set[str] | None:
+    """Lower-cased .fs file names in $XLIGHT_LAYOUT_DIR/Shaders, or None if unchecked."""
+    if os.environ.get("XLIGHT_SHADER_CHECK", "").strip().lower() in ("off", "0", "false", "no"):
+        return None
+    layout_dir = os.environ.get("XLIGHT_LAYOUT_DIR", "").strip()
+    if not layout_dir or not Path(layout_dir).is_dir():
+        return None
+    shader_dir = Path(layout_dir) / "Shaders"
+    if not shader_dir.is_dir():
+        return set()
+    return {f.name.lower() for f in shader_dir.iterdir() if f.suffix.lower() == ".fs"}
+
+
+def drop_unavailable_shader_variants(
+    variants: dict[str, EffectVariant], available: set[str] | None
+) -> list[str]:
+    """Remove Shader variants whose .fs file is not in *available*; return dropped names."""
+    if available is None:
+        return []
+    dropped = []
+    for name, variant in list(variants.items()):
+        if variant.base_effect.lower() != "shader":
+            continue
+        ref = (variant.parameter_overrides or {}).get(_SHADER_FILE_PARAM)
+        if not ref:
+            continue
+        if Path(str(ref).replace("\\", "/")).name.lower() not in available:
+            del variants[name]
+            dropped.append(name)
+    if dropped:
+        logger.info("Shader variants skipped (file not in show Shaders/): %s", ", ".join(sorted(dropped)))
+    return dropped
 
 
 @dataclass
@@ -267,4 +311,5 @@ def load_variant_library(
                     exc,
                 )
 
+    drop_unavailable_shader_variants(variants, _available_shader_files())
     return VariantLibrary(schema_version=schema_version, variants=variants, builtin_names=builtin_names)

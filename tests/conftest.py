@@ -211,3 +211,5 @@ def vamp_plugin_available(plugin_key: str) -> bool:
 @pytest.fixture(autouse=True)
 def _house_style_off(monkeypatch):
     monkeypatch.setenv("XLIGHT_HOUSE_STYLE", "off")
+    # Same for the show folder's Shaders/ check.
+    monkeypatch.setenv("XLIGHT_SHADER_CHECK", "off")

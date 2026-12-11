@@ -4345,6 +4345,12 @@ def _place_whole_house_composite(
     # preserved but a single stack never repeats an effect except in the
     # rare layer_count=6 case (only 5 distinct effects exist to draw from).
     distinct_pool = list(dict.fromkeys(_WHOLE_HOUSE_EFFECT_POOL))
+    # Fork: no Shader layer when none of its whole-house variants survived the
+    # show-folder Shaders/ check (see src/variants/library.py).
+    if variant_library is not None:
+        _shader_names = _WHOLE_HOUSE_SHADER_LOW + _WHOLE_HOUSE_SHADER_MEDIUM + _WHOLE_HOUSE_SHADER_HIGH
+        if not any(variant_library.get(n) is not None for n in _shader_names):
+            distinct_pool = [e for e in distinct_pool if e != "Shader"]
     effect_names = [distinct_pool[(variation_seed + i) % len(distinct_pool)] for i in range(layer_count)]
     # Shockwave reads as the "hero" layer of the whole 01_BASE_All group, not
     # just of this composite's own extra layers (user report, 2026-07-24,
@@ -4405,6 +4411,11 @@ def _place_whole_house_composite(
                 shader_bucket = _WHOLE_HOUSE_SHADER_LOW
             else:
                 shader_bucket = _WHOLE_HOUSE_SHADER_MEDIUM
+            if variant_library is not None:
+                shader_bucket = tuple(n for n in shader_bucket if variant_library.get(n) is not None) or tuple(
+                    n for n in _WHOLE_HOUSE_SHADER_LOW + _WHOLE_HOUSE_SHADER_MEDIUM + _WHOLE_HOUSE_SHADER_HIGH
+                    if variant_library.get(n) is not None
+                )
             variant_name = shader_bucket[local_seed % len(shader_bucket)]
             variant = variant_library.get(variant_name) if variant_library is not None else None
             params = dict(variant.parameter_overrides) if variant is not None else {}
