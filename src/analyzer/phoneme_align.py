@@ -12,6 +12,7 @@ back to a sidecar subprocess — the same pattern as
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import subprocess
@@ -64,13 +65,40 @@ def _lyric_lines_to_text(lyric_lines: list[dict]) -> str:
     return "\n".join(line.get("text", "") for line in lyric_lines if line.get("text"))
 
 
+@contextlib.contextmanager
+def _torch_load_full_pickle():
+    """Temporarily make torch.load default to weights_only=False (torch 2.6+)."""
+    try:
+        import torch
+    except Exception:
+        yield
+        return
+    orig = torch.load
+
+    def _compat(*args, **kwargs):
+        kwargs["weights_only"] = False
+        return orig(*args, **kwargs)
+
+    torch.load = _compat
+    try:
+        yield
+    finally:
+        torch.load = orig
+
+
 def _run_in_process(
     audio_path: str, lyrics_path: Optional[str],
 ) -> tuple[list[dict], list[dict], list[str]]:
     from src.analyzer.phonemes import PhonemeAnalyzer
 
     analyzer = PhonemeAnalyzer(model_name="base", language="en")
-    result = analyzer.analyze(audio_path, source_file=audio_path, lyrics_path=lyrics_path)
+    # Fork: whisperx runs in the main (torch 2.6+) venv here, where
+    # torch.load defaults to weights_only=True and rejects the pyannote VAD
+    # checkpoint ("Weights only load failed"), silently leaving the session
+    # with no words/phonemes (so no singing faces). Same compat shim the
+    # sidecar path uses, scoped to this call.
+    with _torch_load_full_pickle():
+        result = analyzer.analyze(audio_path, source_file=audio_path, lyrics_path=lyrics_path)
     warnings = list(getattr(analyzer, "warnings", []) or [])
     if result is None:
         return [], [], warnings

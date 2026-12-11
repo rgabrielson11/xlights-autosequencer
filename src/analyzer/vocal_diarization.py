@@ -126,7 +126,7 @@ def _diarize(vocals_path: str, words: list[dict]) -> list[dict]:
             continue
         seg = wav[:, int(start_s * sr):int(end_s * sr)]
         with torch.no_grad():
-            emb = classifier.encode_batch(seg).squeeze().numpy()
+            emb = classifier.encode_batch(seg).squeeze().cpu().numpy()
         embeddings.append(emb)
         valid_utterances.append(utt)
 
