@@ -1138,6 +1138,9 @@ def place_effects(
                 continue
             grps = tier_groups[tier]
             keep = max(1, round(len(grps) * group_density))
+            if getattr(assignment, "rotate_density_groups", False) and len(grps) > keep:
+                off = (assignment.section_index + assignment.variation_seed) % len(grps)
+                grps = grps[off:] + grps[:off]
             tier_groups[tier] = grps[:keep]
 
     # If no groups provided, create a pseudo-group for each model

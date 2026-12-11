@@ -233,8 +233,11 @@ def apply_to_groups(groups: list, props: list, style: HouseStyle | None = None) 
                                  prop_type=dominant_prop_type([by_name[m] for m in members])))
         existing.add(gname)
 
-    # Shape overrides (all members must agree).
+    # Shape overrides (all members must agree), rotation tiers 5-8 only:
+    # tiers 1-4 are canvases/partitions and keep the grouper's own shape.
     for g in groups:
+        if g.tier < 5:
+            continue
         shape = style.shape_override(g.members)
         if shape:
             g.prop_type = shape

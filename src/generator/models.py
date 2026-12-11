@@ -194,6 +194,9 @@ class SectionAssignment:
     accent_policy: AccentPolicy = field(default_factory=AccentPolicy)
     working_set: Optional["WorkingSet"] = None
     section_index: int = 0
+    # Fork (house style): rotate which tier-6/7 groups survive group_density
+    # truncation per section instead of always keeping the first N.
+    rotate_density_groups: bool = False
     # Corpus-recipe occurrence index per recipe family: how many earlier
     # sections in this song qualified for that family's recipe. Drives
     # rotation-pool selection (occurrence % pool length) so every pool slot

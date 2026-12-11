@@ -203,3 +203,11 @@ def vamp_plugin_available(plugin_key: str) -> bool:
         return any(p.startswith(base_key) for p in plugins)
     except Exception:
         return False
+
+
+# Fork: keep a real show's house_style.json (found via XLIGHT_LAYOUT_DIR in the
+# container) out of upstream tests. Tests that need a profile set
+# XLIGHT_HOUSE_STYLE themselves or pass a HouseStyle explicitly.
+@pytest.fixture(autouse=True)
+def _house_style_off(monkeypatch):
+    monkeypatch.setenv("XLIGHT_HOUSE_STYLE", "off")

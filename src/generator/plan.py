@@ -323,6 +323,9 @@ def build_plan(
         working_sets=working_sets if config.focused_vocabulary else None,
         variation_seed=config.variation_seed,
     )
+    if rotation_engine.house_style is not None:
+        for _a in assignments:
+            _a.rotate_density_groups = True
 
     # 4. Precompute per-section decisions onto each SectionAssignment (spec 048).
     # Every creative knob that shapes a section — active tiers, palette cap per tier,
@@ -1191,6 +1194,9 @@ def regenerate_sections(config: GenerationConfig, existing_xsq: Path) -> Path:
             theme_assignments=assignments,
             variation_seed=config.variation_seed,
         )
+        if rotation_engine.house_style is not None:
+            for _a in assignments:
+                _a.rotate_density_groups = True
     except Exception:
         logger.debug("Variant library unavailable — falling back to pool rotation")
 

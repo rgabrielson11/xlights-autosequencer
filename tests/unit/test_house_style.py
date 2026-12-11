@@ -99,3 +99,12 @@ def test_load_switches(tmp_path, monkeypatch):
     bad = tmp_path / "bad.json"; bad.write_text("{nope")
     monkeypatch.setenv("XLIGHT_HOUSE_STYLE", str(bad))
     assert load_house_style() is None
+
+
+def test_shape_override_skips_canvas_tiers():
+    props = [_Prop("Snow L"), _Prop("Snow R")]
+    groups = [PowerGroup("01_BASE_All", 1, ["Snow L", "Snow R"], prop_type="outline"),
+              PowerGroup("06_PROP_Snow", 6, ["Snow L", "Snow R"], prop_type="outline")]
+    out = {g.name: g for g in apply_to_groups(groups, props, STYLE)}
+    assert out["01_BASE_All"].prop_type == "outline"
+    assert out["06_PROP_Snow"].prop_type == "radial"
