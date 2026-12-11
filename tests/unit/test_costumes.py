@@ -107,3 +107,18 @@ def test_highlights_and_washes_keep_out_of_groups():
               PowerGroup(name="06_PROP_Line", tier=6, members=["Fence"])]
     out = {g.name: g.members for g in apply_to_groups(groups, [NS(name=n) for n in ("Fence", "Megatree", "Wreath")], st)}
     assert out == {"01_BASE_All": ["Wreath"], "08_HERO_Megatree": ["Megatree"]}
+
+
+def test_house_colors_snap_by_hue_keep_brightness_and_skip_costume():
+    from src.generator.house_style import apply_house_colors, snap_color
+    cs = {"red": "#FF0000", "green": "#00C000", "white": "#FFFFFF", "warm_white": "#FFE2B0", "gold": "#FFB000"}
+    assert snap_color("#FFFF00", cs, "warm_white") == "#FFB000"
+    assert snap_color("#CC00CC", cs, "warm_white") == "#CC0000"       # magenta -> red, same brightness
+    assert snap_color("#FFF3E8", cs, "warm_white") == "#FFE2B0"       # pale warm -> warm white
+    assert snap_color("#000000", cs, "warm_white") == "#000000"
+    st = HouseStyle.from_dict({"colors": {"set": cs, "warm_white": "warm_white"}})
+    a = EffectPlacement(effect_name="On", xlights_id="On", model_or_group="X", start_ms=0, end_ms=1, color_palette=["#FFFF00"])
+    hat = EffectPlacement(effect_name="On", xlights_id="On", model_or_group="GBM", start_ms=0, end_ms=1,
+                          color_palette=["#804000"], submodel="Body")
+    assert apply_house_colors({"X": [a], "GBM": [hat]}, st) == 1
+    assert a.color_palette == ["#FFB000"] and hat.color_palette == ["#804000"]

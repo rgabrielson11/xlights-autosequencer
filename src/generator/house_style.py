@@ -65,6 +65,8 @@ class HouseStyle:
     highlights: dict[str, Any] = field(default_factory=dict)
     # Per-section motifs, e.g. {"beat_pulse": {...}, "wave": {...}}.
     motifs: dict[str, Any] = field(default_factory=dict)
+    # Color set every effect color snaps to: {"set": {name: hex}, "warm_white": name}.
+    colors: dict[str, Any] = field(default_factory=dict)
     effects_by_shape: dict[str, dict[str, float]] = field(default_factory=dict)
     prop_effects: dict[str, dict[str, float]] = field(default_factory=dict)
     # Share of the final score that comes from the house-style table (0-1).
@@ -93,6 +95,7 @@ class HouseStyle:
             keep_out_of_house_washes=list(data.get("keep_out_of_house_washes", []) or []),
             highlights=dict(data.get("highlights", {}) or {}),
             motifs=dict(data.get("motifs", {}) or {}),
+            colors=dict(data.get("colors", {}) or {}),
             effects_by_shape={k: dict(v) for k, v in (data.get("effects_by_shape", {}) or {}).items()},
             prop_effects={k: dict(v) for k, v in (data.get("prop_effects", {}) or {}).items()},
             weight=float(rotation.get("weight", 0.25)),
@@ -590,3 +593,73 @@ def apply_motifs(assignments: list, props: list, beat_times: list[int], bar_time
                         color_palette=[_rot(pal, k)[0]]))
                     counts["wave"] += 1
     return counts
+
+
+# ── house color set (fork) ───────────────────────────────────────────────
+
+def _hsv(hex_color: str) -> tuple[float, float, float] | None:
+    import colorsys
+    h = hex_color.strip().lstrip("#")
+    if len(h) != 6:
+        return None
+    try:
+        r, g, b = (int(h[i:i + 2], 16) / 255 for i in (0, 2, 4))
+    except ValueError:
+        return None
+    return colorsys.rgb_to_hsv(r, g, b)
+
+
+def snap_color(hex_color: str, color_set: dict[str, str], warm_white: str | None = None) -> str:
+    """Snap a color to the nearest house color by hue, keeping its brightness.
+
+    Near-black stays as is. Low-saturation colors go to white (or the warm
+    white entry when the original leans warm). Chromatic colors go to the
+    chromatic entry with the nearest hue, scaled to the original brightness.
+    """
+    import colorsys
+    src = _hsv(hex_color)
+    if src is None or not color_set:
+        return hex_color
+    h, s, v = src
+    if v < 0.06:
+        return hex_color
+    entries = {n: _hsv(c) for n, c in color_set.items()}
+    entries = {n: e for n, e in entries.items() if e is not None}
+    whites = [n for n, e in entries.items() if e[1] < 0.35]
+    chroma = [n for n, e in entries.items() if e[1] >= 0.35]
+    if s < 0.25 or not chroma:
+        warm = warm_white if warm_white in entries else None
+        name = warm if (warm and s >= 0.08 and (h * 360 < 70 or h * 360 > 340)) else (
+            "white" if "white" in entries else (whites[0] if whites else min(entries, key=lambda n: entries[n][1])))
+    else:
+        def dist(n):
+            d = abs(entries[n][0] - h) % 1.0
+            return min(d, 1 - d)
+        name = min(chroma, key=dist)
+    th, ts, tv = entries[name]
+    r, g, b = colorsys.hsv_to_rgb(th, ts, max(0.0, min(1.0, v)))
+    return "#{:02X}{:02X}{:02X}".format(round(r * 255), round(g * 255), round(b * 255))
+
+
+def apply_house_colors(all_placements: dict[str, list], style: HouseStyle | None) -> int:
+    """Snap every effect color to the house color set (costumes/Faces/Pictures/Video untouched)."""
+    if style is None or not style.colors.get("set"):
+        return 0
+    cs = dict(style.colors["set"]); warm = style.colors.get("warm_white")
+    skip = set(style.colors.get("skip_effects", ["Faces", "Pictures", "Video", "Off"]))
+    cache: dict[str, str] = {}
+    n = 0
+    for placements in all_placements.values():
+        for p in placements:
+            if p.effect_name in skip or getattr(p, "submodel", None):
+                continue
+            new = []
+            for c in p.color_palette:
+                if c not in cache:
+                    cache[c] = snap_color(c, cs, warm)
+                new.append(cache[c])
+            if new != p.color_palette:
+                p.color_palette = new; n += 1
+            if p.sparkle_color:
+                p.sparkle_color = cache.setdefault(p.sparkle_color, snap_color(p.sparkle_color, cs, warm))
+    return n

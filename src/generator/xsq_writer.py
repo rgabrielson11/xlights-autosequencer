@@ -678,6 +678,10 @@ def write_xsq(
         k: unordered[k] for k in sorted(unordered, key=_tier_sort_key)
     }
 
+    # Fork: snap every effect color to the show's house color set.
+    from src.generator.house_style import apply_house_colors, load_house_style
+    apply_house_colors(all_placements, load_house_style())
+
     # Remove overlaps per layer: effects on different layers can legitimately overlap
     # (accent layer 1 is meant to play simultaneously over base layer 0).
     for group_name in all_placements:
