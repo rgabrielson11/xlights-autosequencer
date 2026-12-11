@@ -424,10 +424,14 @@ def build_plan(
     # section-split Faces, from the house style profile.
     _hs = _house_style_for(config)
     if _hs is not None and _hs.max_hold_bars > 0:
-        from src.generator.house_style import break_long_holds
+        from src.generator.house_style import break_long_holds, hold_cut_points
         _bar_times = [m.time_ms for m in (hierarchy.bars.marks if hierarchy.bars else [])]
-        _n_split = sum(break_long_holds(a.group_effects, _bar_times, _hs.max_hold_bars) for a in assignments)
-        logger.info("house style: split %d long holds into %d-bar chunks", _n_split, _hs.max_hold_bars)
+        _beat_times = [m.time_ms for m in (hierarchy.beats.marks if hierarchy.beats else [])]
+        _cuts = hold_cut_points(config.lyric_lines, config.vocal_words, _beat_times, _bar_times,
+                                hierarchy.duration_ms, _hs.max_hold_bars)
+        _n_split = sum(break_long_holds(a.group_effects, _cuts) for a in assignments)
+        logger.info("house style: split %d long holds at %d change points (lyric lines, %d-bar fallback)",
+                    _n_split, len(_cuts), _hs.max_hold_bars)
     if _hs is not None and (_hs.costumes or _hs.split_faces_at_sections):
         from src.generator.house_style import place_costumes, split_faces_at_sections
         _secs = [a.section for a in assignments]

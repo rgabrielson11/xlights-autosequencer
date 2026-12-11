@@ -46,17 +46,28 @@ def test_whole_song_costume_is_one_steady_span():
 
 def test_break_long_holds_splits_and_varies():
     from src.generator.house_style import break_long_holds
-    bars = list(range(0, 40001, 2000))  # 2 s bars
+    cuts = [8000, 16000, 24000]
     wash = EffectPlacement(effect_name="Color Wash", xlights_id="Color Wash", model_or_group="08_HERO_FYTree",
                            start_ms=0, end_ms=32000, color_palette=["#FF0000", "#00FF00"], fade_in_ms=500, fade_out_ms=700)
     stack = EffectPlacement(effect_name="Pinwheel", xlights_id="Pinwheel", model_or_group="01_BASE_All",
                             start_ms=0, end_ms=32000, color_palette=["#FFFFFF"], layer=1)
     face = EffectPlacement(effect_name="Faces", xlights_id="Faces", model_or_group="GBM", start_ms=0, end_ms=32000)
-    ge = {"08_HERO_FYTree": [wash], "01_BASE_All": [stack], "GBM": [face]}
-    assert break_long_holds(ge, bars, 4) == 2
+    short = EffectPlacement(effect_name="On", xlights_id="On", model_or_group="X", start_ms=7000, end_ms=9000)
+    ge = {"08_HERO_FYTree": [wash], "01_BASE_All": [stack], "GBM": [face], "X": [short]}
+    assert break_long_holds(ge, cuts) == 2
     w = ge["08_HERO_FYTree"]
     assert [(p.start_ms, p.end_ms) for p in w] == [(0, 8000), (8000, 16000), (16000, 24000), (24000, 32000)]
     assert [p.color_palette[0] for p in w] == ["#FF0000", "#00FF00", "#FF0000", "#00FF00"]
     assert (w[0].fade_in_ms, w[0].fade_out_ms, w[-1].fade_out_ms, w[1].fade_in_ms) == (500, 0, 700, 0)
     assert [(p.start_ms, p.end_ms) for p in ge["01_BASE_All"]] == [(8000, 16000), (24000, 32000)]
-    assert ge["GBM"] == [face]
+    assert ge["GBM"] == [face] and ge["X"] == [short]
+
+
+def test_cut_points_follow_lyric_lines_with_bar_fallback():
+    from src.generator.house_style import hold_cut_points
+    beats = list(range(0, 60001, 500)); bars = list(range(0, 60001, 2000))
+    lines = [{"t_ms": 4100, "text": "one"}, {"t_ms": 10950, "text": "two"}, {"t_ms": 11300, "text": "three"}]
+    words = [{"start_ms": 4100, "end_ms": 9000}, {"start_ms": 11000, "end_ms": 20000}]
+    pts = hold_cut_points(lines, words, beats, bars, 60000, 4)
+    assert pts[:3] == [4000, 11000, 20000]        # line starts snapped; 11300 merged; vocals stop at 20000
+    assert pts[3:] == [28000, 36000, 44000, 52000]  # instrumental: every 4 bars after the vocals stop

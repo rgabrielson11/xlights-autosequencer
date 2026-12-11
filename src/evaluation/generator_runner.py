@@ -255,6 +255,7 @@ def _run_pipeline(
             # Faces placements reference the "Phonemes" timing track, so
             # only enable vocal placements when both mark sets exist.
             vocal_words=words if (words and phonemes) else None,
+            lyric_lines=lyrics or None,
             vocal_diarization=vocal_diarization,
             story_path=story_path,
             video_path=video_path,

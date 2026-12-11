@@ -437,6 +437,9 @@ class GenerationConfig:
     # layout, build_plan places Faces effects over the vocal regions
     # (singing faces).
     vocal_words: Optional[list[dict]] = None
+    # Fork: synced lyric lines ({t_ms, duration_ms, text}); house style uses
+    # line starts as the change points for long-held effects.
+    lyric_lines: Optional[list[dict]] = None
     # Route words tagged speaker=1 (src.analyzer.vocal_diarization) to a
     # second face-capable prop and a second "Lyrics - Backup" timing track,
     # for duets/featured-artist songs -- e.g. Natalie Grant feat. Bart

@@ -353,20 +353,73 @@ def split_faces_at_sections(placements: list, boundaries: list[int], words: list
 _HOLD_EXEMPT = {"Off", "Faces", "Text", "Pictures", "Video"}
 
 
-def break_long_holds(group_effects: dict[str, list], bar_times: list[int], max_bars: int,
+def hold_cut_points(lyric_lines: list[dict] | None, words: list[dict] | None,
+                    beat_times: list[int], bar_times: list[int], duration_ms: int,
+                    fallback_bars: int) -> list[int]:
+    """Song-wide change points for long-held effects, following the vocals.
+
+    Lyric line starts (snapped to the nearest beat) are the main points;
+    where the singing stops for more than two bars, the end of the last word
+    is a point too. Only stretches with no vocal points for longer than
+    ``fallback_bars`` bars (instrumentals) get bar-count points. Points less
+    than a bar apart are merged.
+    """
+    import bisect
+    beats = sorted(int(t) for t in beat_times)
+    bars = sorted(int(t) for t in bar_times)
+    bar_len = (bars[-1] - bars[0]) / (len(bars) - 1) if len(bars) > 1 else 2000
+
+    def snap(t: int) -> int:
+        if not beats:
+            return int(t)
+        i = bisect.bisect_left(beats, t)
+        c = [beats[j] for j in (i - 1, i) if 0 <= j < len(beats)]
+        return min(c, key=lambda b: abs(b - t))
+
+    pts: list[int] = []
+    if lyric_lines:
+        pts += [snap(int(l["t_ms"])) for l in lyric_lines if l.get("text", "").strip()]
+    elif words:
+        ws = sorted(words, key=lambda w: w["start_ms"])
+        pts += [snap(ws[0]["start_ms"])] if ws else []
+        pts += [snap(b["start_ms"]) for a, b in zip(ws, ws[1:]) if b["start_ms"] - a["end_ms"] > 700]
+    ws = sorted(words or [], key=lambda w: w["start_ms"])
+    for a, b in zip(ws, ws[1:] + [{"start_ms": duration_ms}]):
+        if b["start_ms"] - a["end_ms"] > 2 * bar_len:
+            pts.append(snap(int(a["end_ms"])))
+    pts = sorted(set(p for p in pts if 0 < p < duration_ms))
+
+    if fallback_bars > 0 and bars:
+        fill = []
+        for a, b in zip([0] + pts, pts + [duration_ms]):
+            inside = [t for t in bars if a + bar_len / 2 < t < b - bar_len / 2]
+            if len(inside) >= fallback_bars:
+                cuts = inside[fallback_bars - 1::fallback_bars]
+                if cuts and len([t for t in inside if t > cuts[-1]]) < fallback_bars // 2:
+                    cuts = cuts[:-1]
+                fill += cuts
+        pts = sorted(set(pts + fill))
+
+    merged: list[int] = []
+    for t in pts:
+        if not merged or t - merged[-1] >= bar_len * 0.9:
+            merged.append(t)
+    return merged
+
+
+def break_long_holds(group_effects: dict[str, list], cut_points: list[int], min_len_ms: int = 1500,
                      exempt_groups: set[str] | None = None) -> int:
-    """Split placements longer than ``max_bars`` bars at bar lines, varying each chunk.
+    """Split placements at the song's change points (see hold_cut_points), varying each chunk.
 
     Chunk k rotates the palette by k (new lead color). On 01_BASE_All the
     stacked composite layers (layer != 0) take turns: chunk k keeps a layer
-    only when (layer + k) is even, so the whole-house stack changes every
-    chunk instead of holding all layers for the whole section. Fades stay
-    on the true first/last chunk only. Returns the number of placements split.
+    only when (layer + k) is even. Fades stay on the true first/last chunk.
+    Faces/Text/Pictures/Video/Off and subModel effects are left alone.
+    Returns the number of placements split.
     """
     import copy
-    if max_bars <= 0 or len(bar_times) < 2:
+    if not cut_points:
         return 0
-    bars = sorted(int(t) for t in bar_times)
     exempt_groups = exempt_groups or set()
     split = 0
     for gname, placements in group_effects.items():
@@ -376,13 +429,7 @@ def break_long_holds(group_effects: dict[str, list], bar_times: list[int], max_b
         for p in placements:
             if p.effect_name in _HOLD_EXEMPT or getattr(p, "submodel", None):
                 out.append(p); continue
-            inside = [b for b in bars if p.start_ms < b < p.end_ms]
-            if len(inside) < max_bars:
-                out.append(p); continue
-            cuts = inside[max_bars - 1::max_bars]
-            # never leave a stub shorter than half a chunk at the end
-            if cuts and len([b for b in inside if b > cuts[-1]]) < max_bars // 2:
-                cuts = cuts[:-1]
+            cuts = [c for c in cut_points if p.start_ms + min_len_ms <= c <= p.end_ms - min_len_ms]
             if not cuts:
                 out.append(p); continue
             edges = [p.start_ms] + cuts + [p.end_ms]
