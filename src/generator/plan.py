@@ -649,6 +649,8 @@ def build_plan(
                 word_image_matches=word_image_matches,
                 existing_layers=existing_layers,
             )
+            from src.generator.house_style import limit_pictures
+            picture_effects = limit_pictures(picture_effects, groups, _house_style_for(config))
 
     shadow_text_effects: dict[str, list] = {}
     if config.shadow_text_occurrences and config.vocal_words:

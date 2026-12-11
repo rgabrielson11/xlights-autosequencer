@@ -67,6 +67,8 @@ class HouseStyle:
     motifs: dict[str, Any] = field(default_factory=dict)
     # Color set every effect color snaps to: {"set": {name: hex}, "warm_white": name}.
     colors: dict[str, Any] = field(default_factory=dict)
+    # Props that may show lyric-matched Pictures (globs); empty = upstream (Matrix + Mega Tree).
+    pictures_on: list[str] = field(default_factory=list)
     effects_by_shape: dict[str, dict[str, float]] = field(default_factory=dict)
     prop_effects: dict[str, dict[str, float]] = field(default_factory=dict)
     # Share of the final score that comes from the house-style table (0-1).
@@ -96,6 +98,7 @@ class HouseStyle:
             highlights=dict(data.get("highlights", {}) or {}),
             motifs=dict(data.get("motifs", {}) or {}),
             colors=dict(data.get("colors", {}) or {}),
+            pictures_on=list(data.get("pictures_on", []) or []),
             effects_by_shape={k: dict(v) for k, v in (data.get("effects_by_shape", {}) or {}).items()},
             prop_effects={k: dict(v) for k, v in (data.get("prop_effects", {}) or {}).items()},
             weight=float(rotation.get("weight", 0.25)),
@@ -694,3 +697,16 @@ def whole_song_faces(vocal_effects: dict[str, list], style: HouseStyle | None, d
         vocal_effects[model] = [p for p in ps if p.effect_name != "Faces"] + [q]
         n += 1
     return n
+
+
+def limit_pictures(picture_effects: dict[str, list], groups: list, style: HouseStyle | None) -> dict[str, list]:
+    """Keep Pictures only on targets whose props match style.pictures_on (target = prop or group)."""
+    if style is None or not style.pictures_on:
+        return picture_effects
+    members = {g.name: list(g.members) for g in groups}
+    keep = {}
+    for target, ps in picture_effects.items():
+        names = members.get(target, [target])
+        if any(style.matches(n, style.pictures_on) for n in names):
+            keep[target] = ps
+    return keep

@@ -138,3 +138,14 @@ def test_whole_song_face_replaces_regions():
     assert faces[0].parameters["E_CHECKBOX_Faces_SuppressWhenNotSinging"] == "0"
     assert faces[0].parameters["E_CHOICE_Faces_FaceDefinition"] == "Singing Face"
     assert (faces[0].fade_in_ms, faces[0].fade_out_ms) == (1500, 1500) and hat in ve["GBM"]
+
+
+def test_limit_pictures_to_panel():
+    from src.generator.house_style import limit_pictures
+    from src.grouper.grouper import PowerGroup
+    st = HouseStyle.from_dict({"pictures_on": ["Matrix"]})
+    groups = [PowerGroup(name="08_HERO_Matrix", tier=8, members=["Matrix"]),
+              PowerGroup(name="08_HERO_Megatree", tier=8, members=["Megatree"])]
+    out = limit_pictures({"08_HERO_Matrix": [1], "08_HERO_Megatree": [2]}, groups, st)
+    assert out == {"08_HERO_Matrix": [1]}
+    assert limit_pictures({"a": [1]}, groups, None) == {"a": [1]}
