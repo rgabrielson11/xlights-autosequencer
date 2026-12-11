@@ -140,6 +140,14 @@ def _first_tag(audio, key: str, default: str) -> str:
     return default
 
 
+def _house_style_for(config):
+    """Fork: the HouseStyle profile for this run, or None."""
+    if not getattr(config, "house_style", True):
+        return None
+    from src.generator.house_style import load_house_style
+    return load_house_style()
+
+
 def build_plan(
     config: GenerationConfig,
     hierarchy: HierarchyResult,
@@ -306,13 +314,14 @@ def build_plan(
             if theme_name not in working_sets:
                 working_sets[theme_name] = derive_working_set(assignment.theme, variant_library)
 
-    rotation_engine = RotationEngine(variant_library, effect_library)
+    rotation_engine = RotationEngine(variant_library, effect_library, house_style=_house_style_for(config))
     rotation_plan = rotation_engine.build_rotation_plan(
         sections=[a.section for a in assignments],
         groups=groups,
         theme_assignments=assignments,
         embrace_repetition=config.embrace_repetition,
         working_sets=working_sets if config.focused_vocabulary else None,
+        variation_seed=config.variation_seed,
     )
 
     # 4. Precompute per-section decisions onto each SectionAssignment (spec 048).
@@ -1175,11 +1184,12 @@ def regenerate_sections(config: GenerationConfig, existing_xsq: Path) -> Path:
         from src.variants.library import load_variant_library
 
         variant_library = load_variant_library(effect_library=effect_library)
-        rotation_engine = RotationEngine(variant_library, effect_library)
+        rotation_engine = RotationEngine(variant_library, effect_library, house_style=_house_style_for(config))
         rotation_plan = rotation_engine.build_rotation_plan(
             sections=[a.section for a in assignments],
             groups=groups,
             theme_assignments=assignments,
+            variation_seed=config.variation_seed,
         )
     except Exception:
         logger.debug("Variant library unavailable — falling back to pool rotation")

@@ -124,7 +124,10 @@ def generate_groups(
             if member_props:
                 g.prop_type = dominant_prop_type(member_props)
         result.append(g)
-    return result
+    # Fork: house style prop roles / extra groups / shape overrides
+    # (no-op without a house_style.json profile).
+    from src.generator.house_style import apply_to_groups
+    return apply_to_groups(result, props)
 
 
 # ─── Tier generators ──────────────────────────────────────────────────────────

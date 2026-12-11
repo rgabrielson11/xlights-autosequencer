@@ -165,9 +165,13 @@ def build_scoring_context(
 class RotationEngine:
     """Pre-computes variant assignments for tier 5-8 groups across all sections."""
 
-    def __init__(self, variant_library: VariantLibrary, effect_library: EffectLibrary):
+    def __init__(self, variant_library: VariantLibrary, effect_library: EffectLibrary,
+                 house_style=None):
         self.variant_library = variant_library
         self.effect_library = effect_library
+        # Fork: optional HouseStyle (src/generator/house_style.py). None keeps
+        # upstream behavior exactly.
+        self.house_style = house_style
 
     def _rank_for_group(
         self, section, group, theme,
@@ -224,6 +228,7 @@ class RotationEngine:
         symmetry_pairs: list | None = None,
         embrace_repetition: bool = False,
         working_sets: dict | None = None,
+        variation_seed: int = 0,
     ) -> RotationPlan:
         """Build a complete rotation plan assigning variants to tier 5-8 groups.
 
@@ -261,6 +266,16 @@ class RotationEngine:
         _MAX_EFFECT_FRACTION = 0.25
 
         tier_groups = [g for g in groups if 5 <= g.tier <= 8]
+
+        # Fork: with a house style, picks are a seeded weighted-random choice
+        # among near-top candidates (seed includes variation_seed so rerolls
+        # differ); without one, the upstream tie-break is used unchanged.
+        house_style = self.house_style
+
+        def _pick(candidates, seed):
+            if house_style is not None:
+                return house_style.pick(candidates, f"{variation_seed}:{seed}")
+            return _pick_among_tied_top_scorers(candidates, seed)
         entries: list[RotationEntry] = []
 
         # Global effect-usage counter for the per-song cap.
@@ -345,12 +360,20 @@ class RotationEngine:
                     ws = working_sets.get(section_theme.name)
                     if ws and ws.effects:
                         allowed_effects = {e.effect_name for e in ws.effects}
+                        # Fork: a group's house-style effects stay eligible
+                        # alongside the theme's working set.
+                        if house_style is not None:
+                            allowed_effects |= house_style.house_effects(group)
                         ws_results = [(v, s, b) for v, s, b in results if v.base_effect in allowed_effects]
                         if ws_results:
                             results = ws_results
 
                 if not results:
                     continue
+
+                # Fork: blend the house-style effects-by-shape score.
+                if house_style is not None:
+                    results = house_style.blend(results, group)
 
                 # T026: apply cross-section repeat penalty
                 # embrace_repetition=True: relaxed penalty (0.85) — same effect can sustain
@@ -372,15 +395,15 @@ class RotationEngine:
 
                 if embrace_repetition:
                     # T018: No intra-section dedup — same variant can repeat across groups
-                    variant, score, breakdown = _pick_among_tied_top_scorers(results, tie_seed)
+                    variant, score, breakdown = _pick(results, tie_seed)
                 else:
                     # T025: prefer variants not yet used in this section
                     unused = [(v, s, b) for v, s, b in results if v.name not in used_in_section]
                     if unused:
-                        variant, score, breakdown = _pick_among_tied_top_scorers(unused, tie_seed)
+                        variant, score, breakdown = _pick(unused, tie_seed)
                     else:
                         # All variants exhausted — fall back to highest-scoring one
-                        variant, score, breakdown = _pick_among_tied_top_scorers(results, tie_seed)
+                        variant, score, breakdown = _pick(results, tie_seed)
 
                 # T008/T010 (FR-001, FR-006): within-tier base-effect dedup for tiers 5-8.
                 # Independent of embrace_repetition — applies in both modes.
@@ -396,14 +419,14 @@ class RotationEngine:
                         if v.base_effect not in used_effects_per_tier[group.tier] and s >= 0.3
                     ]
                     if unclaimed:
-                        variant, score, breakdown = _pick_among_tied_top_scorers(unclaimed, tie_seed)
+                        variant, score, breakdown = _pick(unclaimed, tie_seed)
                     else:
                         dense_fallback = [
                             (v, s, b) for v, s, b in results
                             if v.base_effect in _DENSE_FILL_BASE_EFFECTS
                         ]
                         if dense_fallback:
-                            variant, score, breakdown = _pick_among_tied_top_scorers(dense_fallback, tie_seed)
+                            variant, score, breakdown = _pick(dense_fallback, tie_seed)
                         # else: no dense fill in `results` — keep current selection.
 
                 # Global effect cap: if this base_effect already occupies ≥ 25%
@@ -425,7 +448,7 @@ class RotationEngine:
                             and s >= 0.3
                         ]
                         if capped_alt:
-                            variant, score, breakdown = _pick_among_tied_top_scorers(capped_alt, tie_seed)
+                            variant, score, breakdown = _pick(capped_alt, tie_seed)
 
                 used_in_section.add(variant.name)
                 # T009: record base effect as used for this tier

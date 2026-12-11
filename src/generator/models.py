@@ -416,6 +416,10 @@ class GenerationConfig:
     mood_intent: str = "auto"           # Brief mood axis: auto/party/emotional/dramatic/playful
     duration_feel: str = "auto"         # Brief duration axis: auto/snappy/balanced/flowing
     accent_strength: str = "auto"       # Brief accent axis: auto/subtle/strong
+    # Fork: apply house_style.json (src/generator/house_style.py) to the
+    # rotation engine when a profile exists. Grouping roles follow the
+    # XLIGHT_HOUSE_STYLE env switch instead (grouping has no config access).
+    house_style: bool = True
     # Base seed for theme selection variation. Each section's ThemeAssignment
     # gets variation_seed = config.variation_seed + section_index, so changing
     # this value reproducibly shifts every section's alternate selection. The
