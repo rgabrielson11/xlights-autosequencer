@@ -69,6 +69,8 @@ class HouseStyle:
     colors: dict[str, Any] = field(default_factory=dict)
     # Props that may show lyric-matched Pictures (globs); empty = upstream (Matrix + Mega Tree).
     pictures_on: list[str] = field(default_factory=list)
+    # {"props": [...], "keep": [...]}: elements made only of these props keep only these effects.
+    media_only: dict[str, Any] = field(default_factory=dict)
     effects_by_shape: dict[str, dict[str, float]] = field(default_factory=dict)
     prop_effects: dict[str, dict[str, float]] = field(default_factory=dict)
     # Share of the final score that comes from the house-style table (0-1).
@@ -99,6 +101,7 @@ class HouseStyle:
             motifs=dict(data.get("motifs", {}) or {}),
             colors=dict(data.get("colors", {}) or {}),
             pictures_on=list(data.get("pictures_on", []) or []),
+            media_only=dict(data.get("media_only", {}) or {}),
             effects_by_shape={k: dict(v) for k, v in (data.get("effects_by_shape", {}) or {}).items()},
             prop_effects={k: dict(v) for k, v in (data.get("prop_effects", {}) or {}).items()},
             weight=float(rotation.get("weight", 0.25)),
@@ -710,3 +713,26 @@ def limit_pictures(picture_effects: dict[str, list], groups: list, style: HouseS
         if any(style.matches(n, style.pictures_on) for n in names):
             keep[target] = ps
     return keep
+
+
+def strip_media_only(all_placements: dict[str, list], groups: list, style: HouseStyle | None) -> int:
+    """On elements whose props are all media-only (e.g. the panel), keep only media effects.
+
+    Lyrics Text, Pictures and Video stay (configurable via media_only.keep);
+    background/theme/accent effects are removed. Returns placements removed.
+    """
+    if style is None or not style.media_only.get("props"):
+        return 0
+    pats = list(style.media_only["props"])
+    keep = set(style.media_only.get("keep", ["Text", "Pictures", "Video"]))
+    members = {g.name: list(g.members) for g in groups or []}
+    removed = 0
+    for name in list(all_placements):
+        props = members.get(name, [name])
+        if props and all(style.matches(m, pats) for m in props):
+            before = len(all_placements[name])
+            all_placements[name] = [p for p in all_placements[name] if p.effect_name in keep]
+            removed += before - len(all_placements[name])
+            if not all_placements[name]:
+                del all_placements[name]
+    return removed

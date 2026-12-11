@@ -149,3 +149,19 @@ def test_limit_pictures_to_panel():
     out = limit_pictures({"08_HERO_Matrix": [1], "08_HERO_Megatree": [2]}, groups, st)
     assert out == {"08_HERO_Matrix": [1]}
     assert limit_pictures({"a": [1]}, groups, None) == {"a": [1]}
+
+
+def test_strip_media_only_keeps_lyrics_and_pictures():
+    from src.generator.house_style import strip_media_only
+    from src.grouper.grouper import PowerGroup
+    st = HouseStyle.from_dict({"media_only": {"props": ["Matrix"]}})
+    mk = lambda n, g: EffectPlacement(effect_name=n, xlights_id=n, model_or_group=g, start_ms=0, end_ms=1)
+    ap = {"08_HERO_Matrix": [mk("Spirals", "08_HERO_Matrix"), mk("Pictures", "08_HERO_Matrix")],
+          "Matrix": [mk("Text", "Matrix"), mk("On", "Matrix")],
+          "01_BASE_All": [mk("Spirals", "01_BASE_All")]}
+    groups = [PowerGroup(name="08_HERO_Matrix", tier=8, members=["Matrix"]),
+              PowerGroup(name="01_BASE_All", tier=1, members=["Matrix", "Wreath"])]
+    assert strip_media_only(ap, groups, st) == 2
+    assert [p.effect_name for p in ap["08_HERO_Matrix"]] == ["Pictures"]
+    assert [p.effect_name for p in ap["Matrix"]] == ["Text"]
+    assert len(ap["01_BASE_All"]) == 1
