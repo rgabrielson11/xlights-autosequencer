@@ -147,6 +147,15 @@ RUN pip3 install --break-system-packages --no-cache-dir "whisperx==3.3.0" "nltk>
   pip3 install --break-system-packages --no-cache-dir --force-reinstall "numpy>=1.24,<2" && \
   python3 -c "import nltk; nltk.download('cmudict', quiet=True); nltk.download('wordnet', quiet=True)"
 
+# Fork: pin torch/torchaudio. Unpinned installs above pull the newest torch,
+# whose torchaudio dropped AudioMetaData (breaks pyannote.audio 3.3 -> whisperx
+# import). cu128 wheels run on CPU too and on NVIDIA driver >= 570 for GPU.
+# ctranslate2 >= 4.5 is the cuDNN 9 build matching these wheels (faster-whisper
+# on GPU); whisperx 3.3.0 declares <4.5 but works with it.
+RUN pip3 install --break-system-packages --no-cache-dir \
+    "torch==2.8.0" "torchaudio==2.8.0" --index-url https://download.pytorch.org/whl/cu128 && \
+  pip3 install --break-system-packages --no-cache-dir "ctranslate2>=4.5,<5"
+
 # ── Vamp Plugins ─────────────────────────────────────────────────────────────
 # Built from source on all architectures. code.soundsoftware.ac.uk (the former
 # source of pre-built amd64 binaries) has gone offline permanently; building
