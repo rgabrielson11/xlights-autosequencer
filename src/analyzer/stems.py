@@ -252,7 +252,7 @@ class StemSeparator:
 
         with torch.no_grad():
             out = apply_model(
-                model, wav.unsqueeze(0), device="cpu", shifts=0, progress=False,
+                model, wav.unsqueeze(0), device=__import__("src.device", fromlist=["get_device"]).get_device(), shifts=0, progress=False,
                 callback=demucs_callback,
             )
         out = out[0]
@@ -320,7 +320,7 @@ elif wav.shape[0] > 2:
     wav = wav[:2]
 
 with torch.no_grad():
-    out = apply_model(model, wav.unsqueeze(0), device="cpu", shifts=0, progress=False)
+    out = apply_model(model, wav.unsqueeze(0), device=__import__("src.device", fromlist=["get_device"]).get_device(), shifts=0, progress=False)
 out = out[0]
 
 stem_names = ["drums", "bass", "vocals", "guitar", "piano", "other"]

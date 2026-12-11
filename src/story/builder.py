@@ -108,7 +108,7 @@ except Exception:
     pass
 from src.analyzer.free_transcription import transcribe_free
 words = transcribe_free(
-    {transcribe_path!r}, language="en", device="cpu",
+    {transcribe_path!r}, language="en", device=None,
     duration_s={duration_s!r} or None,
 )
 print(json.dumps([

@@ -285,9 +285,10 @@ class PhonemeAnalyzer:
         result = analyzer.analyze(vocal_stem_path, source_file)
     """
 
-    def __init__(self, model_name: str = "base", device: str = "cpu", language: str = "en") -> None:
-        self.model_name = model_name
-        self.device = device
+    def __init__(self, model_name: str = "base", device: str | None = None, language: str = "en") -> None:
+        from src.device import get_device, whisper_model_name
+        self.model_name = whisper_model_name(model_name)
+        self.device = device or get_device()
         self.language = language
         self._cmu_dict: dict | None = None
 
@@ -329,7 +330,8 @@ class PhonemeAnalyzer:
         # Load whisperx model — pass language hint to skip auto-detection
         load_lang = self.language if self.language != "auto" else None
         model = whisperx.load_model(
-            self.model_name, self.device, compute_type="float32",
+            self.model_name, self.device,
+            compute_type=("float16" if self.device == "cuda" else "float32"),
             language=load_lang,
         )
 

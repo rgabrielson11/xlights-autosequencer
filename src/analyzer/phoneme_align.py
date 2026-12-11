@@ -69,7 +69,7 @@ def _run_in_process(
 ) -> tuple[list[dict], list[dict], list[str]]:
     from src.analyzer.phonemes import PhonemeAnalyzer
 
-    analyzer = PhonemeAnalyzer(model_name="base", device="cpu", language="en")
+    analyzer = PhonemeAnalyzer(model_name="base", language="en")
     result = analyzer.analyze(audio_path, source_file=audio_path, lyrics_path=lyrics_path)
     warnings = list(getattr(analyzer, "warnings", []) or [])
     if result is None:
@@ -96,7 +96,7 @@ try:
 except Exception:
     pass
 from src.analyzer.phonemes import PhonemeAnalyzer
-analyzer = PhonemeAnalyzer(model_name="base", device="cpu", language="en")
+analyzer = PhonemeAnalyzer(model_name="base", language="en")
 result = analyzer.analyze({audio_path!r}, source_file={audio_path!r}, lyrics_path={lyrics_path!r})
 warnings = list(getattr(analyzer, "warnings", []) or [])
 if result is None:

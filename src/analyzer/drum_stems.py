@@ -248,7 +248,7 @@ def _run_drumsep_inprocess(
         wav = wav[:2]
 
     with torch.no_grad():
-        out = apply_model(model, wav.unsqueeze(0), device="cpu", shifts=0,
+        out = apply_model(model, wav.unsqueeze(0), device=__import__("src.device", fromlist=["get_device"]).get_device(), shifts=0,
                           progress=False)[0]
     sources = {
         name: out[i].mean(dim=0).numpy().astype(np.float32)
@@ -329,7 +329,7 @@ if wav.shape[0] == 1:
 elif wav.shape[0] > 2:
     wav = wav[:2]
 with torch.no_grad():
-    out = apply_model(model, wav.unsqueeze(0), device="cpu", shifts=0, progress=False)[0]
+    out = apply_model(model, wav.unsqueeze(0), device=__import__("src.device", fromlist=["get_device"]).get_device(), shifts=0, progress=False)[0]
 source_names = list(model.sources)
 for i, name in enumerate(source_names):
     arr = out[i].mean(dim=0).numpy().astype(np.float32)

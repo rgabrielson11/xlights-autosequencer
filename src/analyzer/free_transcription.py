@@ -37,7 +37,7 @@ def transcribe_free(
     audio_path: str,
     *,
     language: str = "en",
-    device: str = "cpu",
+    device: Optional[str] = None,
     duration_s: Optional[float] = None,
 ) -> list[WordMark]:
     """Run a free WhisperX transcription pass on ``audio_path``.
@@ -59,10 +59,12 @@ def transcribe_free(
             "whisperx is not installed; free transcription requires whisperx"
         ) from e
 
+    from src.device import get_device, whisper_compute_type, whisper_model_name
+    device = device or get_device()
     audio = whisperx.load_audio(str(p))
 
     log.info("transcribe_free: loading whisper model (device=%s, language=%s)", device, language)
-    model = whisperx.load_model("base", device, compute_type="float32", language=language)
+    model = whisperx.load_model(whisper_model_name(), device, compute_type=whisper_compute_type(device), language=language)
     transcribed = model.transcribe(audio, batch_size=8)
     raw_segments = transcribed.get("segments", [])
     log.info("transcribe_free: %d raw segments", len(raw_segments))

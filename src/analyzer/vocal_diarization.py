@@ -114,7 +114,7 @@ def _diarize(vocals_path: str, words: list[dict]) -> list[dict]:
     classifier = EncoderClassifier.from_hparams(
         source="speechbrain/spkrec-ecapa-voxceleb",
         savedir="pretrained_models/spkrec-ecapa-voxceleb",
-        run_opts={"device": "cpu"},
+        run_opts={"device": __import__("src.device", fromlist=["get_device"]).get_device()},
     )
 
     embeddings = []
