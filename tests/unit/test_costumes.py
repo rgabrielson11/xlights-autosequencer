@@ -122,3 +122,19 @@ def test_house_colors_snap_by_hue_keep_brightness_and_skip_costume():
                           color_palette=["#804000"], submodel="Body")
     assert apply_house_colors({"X": [a], "GBM": [hat]}, st) == 1
     assert a.color_palette == ["#FFB000"] and hat.color_palette == ["#804000"]
+
+
+def test_whole_song_face_replaces_regions():
+    from src.generator.house_style import whole_song_faces
+    st = HouseStyle.from_dict({"costumes": {"GBM": {"parts": {}, "face": {"whole_song": True, "fade_ms": 1500}}}})
+    f1 = EffectPlacement(effect_name="Faces", xlights_id="Faces", model_or_group="GBM", start_ms=5000, end_ms=9000,
+                         parameters={"E_CHOICE_Faces_FaceDefinition": "Singing Face"})
+    f2 = EffectPlacement(effect_name="Faces", xlights_id="Faces", model_or_group="GBM", start_ms=12000, end_ms=20000)
+    hat = EffectPlacement(effect_name="On", xlights_id="On", model_or_group="GBM", start_ms=0, end_ms=30000, submodel="Hat")
+    ve = {"GBM": [f1, f2, hat]}
+    assert whole_song_faces(ve, st, 30000) == 1
+    faces = [p for p in ve["GBM"] if p.effect_name == "Faces"]
+    assert len(faces) == 1 and (faces[0].start_ms, faces[0].end_ms) == (0, 30000)
+    assert faces[0].parameters["E_CHECKBOX_Faces_SuppressWhenNotSinging"] == "0"
+    assert faces[0].parameters["E_CHOICE_Faces_FaceDefinition"] == "Singing Face"
+    assert (faces[0].fade_in_ms, faces[0].fade_out_ms) == (1500, 1500) and hat in ve["GBM"]

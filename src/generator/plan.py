@@ -443,6 +443,8 @@ def build_plan(
             _bounds = sorted({int(s.start_ms) for s in _secs})[1:]
             for _n in list(vocal_effects):
                 vocal_effects[_n] = split_faces_at_sections(vocal_effects[_n], _bounds, config.vocal_words)
+        from src.generator.house_style import whole_song_faces
+        whole_song_faces(vocal_effects, _hs, hierarchy.duration_ms)
         for _n, _ps in place_costumes(effect_props, _secs, hierarchy.duration_ms, _hs).items():
             vocal_effects.setdefault(_n, []).extend(_ps)
 

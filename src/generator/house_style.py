@@ -663,3 +663,34 @@ def apply_house_colors(all_placements: dict[str, list], style: HouseStyle | None
             if p.sparkle_color:
                 p.sparkle_color = cache.setdefault(p.sparkle_color, snap_color(p.sparkle_color, cs, warm))
     return n
+
+
+def whole_song_faces(vocal_effects: dict[str, list], style: HouseStyle | None, duration_ms: int) -> int:
+    """Costume "face": {"whole_song": true, "fade_ms": N}: one always-on Faces effect per prop.
+
+    Replaces the per-vocal-region Faces placements with a single effect from
+    0 to the end of the song (same face definition and timing track), with
+    "suppress when not singing" off and a fade in/out at the song edges only.
+    """
+    import copy
+    if style is None:
+        return 0
+    n = 0
+    for model, spec in style.costumes.items():
+        face = spec.get("face") or {}
+        if not face.get("whole_song"):
+            continue
+        ps = vocal_effects.get(model) or []
+        faces = [p for p in ps if p.effect_name == "Faces"]
+        if not faces:
+            continue
+        q = copy.copy(faces[0])
+        q.parameters = dict(faces[0].parameters)
+        q.parameters["E_CHECKBOX_Faces_SuppressWhenNotSinging"] = "0"
+        q.parameters["E_CHECKBOX_Faces_Fade"] = "0"
+        q.start_ms, q.end_ms = 0, int(duration_ms)
+        fade = int(face.get("fade_ms", 2000))
+        q.fade_in_ms, q.fade_out_ms = fade, fade
+        vocal_effects[model] = [p for p in ps if p.effect_name != "Faces"] + [q]
+        n += 1
+    return n
