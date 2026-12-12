@@ -80,6 +80,22 @@ def _try_free_transcription(audio_path: str, duration_ms: int) -> list[dict]:
     import subprocess as _sp
     import sys
 
+    # Fork: with a remote Whisper server there is no whisperx import to
+    # isolate, so call it directly.
+    from src.analyzer.remote_whisper import whisper_url
+    if whisper_url():
+        from src.analyzer.free_transcription import transcribe_free
+        _vocals = _discover_vocals_stem(audio_path)
+        try:
+            _words = transcribe_free(str(_vocals) if _vocals is not None else str(audio_path))
+        except Exception as exc:
+            print(f"[free-transcription remote error: {exc}]", file=sys.stderr)
+            return []
+        return [
+            {"label": w.label, "start_ms": int(w.start_ms), "end_ms": int(w.end_ms)}
+            for w in _words
+        ]
+
     repo_root = Path(__file__).resolve().parents[2]
     vamp_python = (
         Path(os.environ["XLIGHT_VENV_VAMP"])
@@ -650,6 +666,7 @@ def build_song_story(
     # exactly like before this parameter existed.
     forced_marks, chorus_body, lyric_line_marks = get_boundary_refinement_inputs(
         title, artist, duration_ms, lyrics_text=lyrics_text_resolved,
+        heard_words=free_marks,
     )
     sections_out, refinement_notes = refine_section_boundaries(
         sections_out,

@@ -52,6 +52,22 @@ def transcribe_free(
     if not p.exists():
         raise FileNotFoundError(f"audio path does not exist: {audio_path}")
 
+    # Fork: transcribe on the remote Whisper server when configured.
+    from src.analyzer.remote_whisper import transcribe_words, whisper_url
+    if whisper_url():
+        words, _lang = transcribe_words(str(p), language=language)
+        marks = [
+            WordMark(
+                label=w["word"].strip(" .,!?;:\"()").upper(),
+                start_ms=int(round(w["start"] * 1000)),
+                end_ms=int(round(w["end"] * 1000)),
+            )
+            for w in words
+        ]
+        marks = [m for m in marks if m.label]
+        marks.sort(key=lambda w: w.start_ms)
+        return marks
+
     try:
         import whisperx
     except ImportError as e:

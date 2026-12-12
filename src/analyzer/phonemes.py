@@ -327,13 +327,10 @@ class PhonemeAnalyzer:
 
         cmu_dict = self._get_cmu_dict()
 
-        # Load whisperx model — pass language hint to skip auto-detection
-        load_lang = self.language if self.language != "auto" else None
-        model = whisperx.load_model(
-            self.model_name, self.device,
-            compute_type=("float16" if self.device == "cuda" else "float32"),
-            language=load_lang,
-        )
+        # Fork: the Whisper model loads lazily (_get_model) and not at all when
+        # XLIGHT_WHISPER_URL points at a remote server; only the wav2vec2
+        # forced-alignment step still runs in-process.
+        model = None
 
         audio = whisperx.load_audio(audio_path)
         duration_s = len(audio) / 16000  # whisperx resamples to 16kHz
@@ -412,6 +409,18 @@ class PhonemeAnalyzer:
             model_name=self.model_name,
         )
 
+    def _get_model(self):
+        """Load the in-process WhisperX model (only used without a remote server)."""
+        if getattr(self, "_model", None) is None:
+            import whisperx
+            load_lang = self.language if self.language != "auto" else None
+            self._model = whisperx.load_model(
+                self.model_name, self.device,
+                compute_type=("float16" if self.device == "cuda" else "float32"),
+                language=load_lang,
+            )
+        return self._model
+
     def _transcribe_and_align(
         self,
         audio,
@@ -422,7 +431,11 @@ class PhonemeAnalyzer:
         """Transcribe audio and align words. Returns (word_segments, language, lyrics_source)."""
         import whisperx
 
-        result = model.transcribe(audio, batch_size=4)
+        from src.analyzer.remote_whisper import transcribe_words, whisper_url
+        if whisper_url():
+            words, language = transcribe_words(audio_path, language=self.language)
+            return words, language, "auto"
+        result = (model or self._get_model()).transcribe(audio, batch_size=4)
         language = result.get("language", "en")
 
         segments = result.get("segments", [])
@@ -470,8 +483,12 @@ class PhonemeAnalyzer:
         language = self.language
         if language == "auto":
             log.info("_align_with_lyrics: detecting language via transcription...")
-            quick_result = model.transcribe(audio, batch_size=4)
-            language = quick_result.get("language", "en")
+            from src.analyzer.remote_whisper import transcribe_words, whisper_url
+            if whisper_url():
+                language = transcribe_words(audio_path, language="auto")[1]
+            else:
+                quick_result = (model or self._get_model()).transcribe(audio, batch_size=4)
+                language = quick_result.get("language", "en")
         log.info("_align_with_lyrics: using language=%s", language)
 
         # Create synthetic segment spanning full audio

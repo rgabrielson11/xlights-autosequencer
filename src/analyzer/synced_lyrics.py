@@ -349,6 +349,7 @@ def save_cached_lyrics_text(
 
 def get_boundary_refinement_inputs(
     title: str, artist: str, duration_ms: int, *, lyrics_text: Optional[str] = None,
+    heard_words: Optional[list] = None,
 ) -> tuple[list[WordMark], Optional[str], list[TimingMark]]:
     """Fetch synced lyrics and derive ``(forced_words, chorus_body, line_marks)``.
 
@@ -386,6 +387,12 @@ def get_boundary_refinement_inputs(
             title, artist, lines[-1][0], duration_ms,
         )
         return [], None, []
+
+    # Fork: LRC is often timed for a different recording; re-time the lines
+    # against the free transcription when one is available.
+    if heard_words:
+        from src.analyzer.lyric_retime import retime_lines
+        lines, _report = retime_lines(lines, heard_words, duration_ms)
 
     forced_words = lines_to_word_marks(lines, duration_ms)
     chorus_body = find_chorus_body(lines)

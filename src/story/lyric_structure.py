@@ -191,6 +191,41 @@ def _run_roles(runs: list[dict], ids: list[int]) -> list[str]:
     return roles
 
 
+def _pull_intro_boundary(
+    sections: list[dict], vocal_start_ms: int, notes: list[str],
+    reprofile: Optional[Callable[[dict], None]],
+) -> list[dict]:
+    """When singing starts near the END of the first section (too late to
+    split it), move the first boundary back to the vocal start: the first
+    section becomes the intro and the next section starts with the vocals."""
+    if len(sections) < 2:
+        return sections
+    first, second = sections[0], sections[1]
+    s_ms = int(round(first["start"] * 1000))
+    e_ms = int(round(first["end"] * 1000))
+    if not (s_ms + MIN_PIECE_MS <= vocal_start_ms < e_ms and e_ms - vocal_start_ms < MIN_PIECE_MS):
+        return sections
+    if second.get("role") not in SUNG_ROLES:
+        return sections
+    a, b = copy.deepcopy(first), copy.deepcopy(second)
+    cut = round(vocal_start_ms / 1000.0, 3)
+    a["end"] = cut
+    a["duration"] = round(cut - a["start"], 3)
+    a["role"] = "intro"
+    a["role_confidence"] = 0.8
+    a.pop("chorus_ssm_supported", None)
+    b["start"] = cut
+    b["duration"] = round(b["end"] - cut, 3)
+    note = f"lyrics: vocals start at {cut:.2f}s — first boundary moved there (intro)"
+    a.setdefault("boundary_refinements", []).append(note)
+    b.setdefault("boundary_refinements", []).append(note)
+    notes.append(note)
+    if reprofile:
+        reprofile(a)
+        reprofile(b)
+    return [a, b] + sections[2:]
+
+
 def refine_roles_from_lyrics(
     sections: list[dict],
     lyric_lines: list[dict],
@@ -222,8 +257,10 @@ def refine_roles_from_lyrics(
     roles = _run_roles(runs, ids)
     spans = [(r["start"] - LEAD_MS, r["end"] - LEAD_MS) for r in runs]
 
-    out: list[dict] = []
     notes: list[str] = []
+    sections = _pull_intro_boundary(sections, int(lines[0]["t_ms"]) - LEAD_MS, notes, reprofile)
+
+    out: list[dict] = []
     for idx, sec in enumerate(sections):
         s_ms = int(round(sec["start"] * 1000))
         e_ms = int(round(sec["end"] * 1000))
