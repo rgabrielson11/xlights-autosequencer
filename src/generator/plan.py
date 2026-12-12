@@ -448,6 +448,13 @@ def build_plan(
         for _n, _ps in place_costumes(effect_props, _secs, hierarchy.duration_ms, _hs).items():
             vocal_effects.setdefault(_n, []).extend(_ps)
 
+    # 5b++. Fork: always-lit props (house style always_lit), e.g. a sign that
+    # carries show effects but never goes dark.
+    if _hs is not None and _hs.always_lit.get("props"):
+        from src.generator.house_style import place_always_lit
+        for _n, _ps in place_always_lit(effect_props, hierarchy.duration_ms, _hs).items():
+            vocal_effects.setdefault(_n, []).extend(_ps)
+
     # 5c. Imported video on a matrix (config.video_path). Song-scoped,
     # same rationale as vocal_effects. Used as uploaded — no rescale/rename;
     # that was built for a since-abandoned YouTube-pull-and-rescale flow.
@@ -601,6 +608,37 @@ def build_plan(
             fade_exclusion_start_ms=fade_exclusion_start_ms,
         ).items():
             crash_effects.setdefault(gname, []).extend(placements)
+
+    # 5d-4. Fork: emphasis accents at musical changes (stop-time breaks and
+    # peak hits) from the song story's moments -- see src/generator/emphasis.py.
+    if getattr(config, "emphasis_accents", True) and story is not None and story.get("moments"):
+        from src.generator.emphasis import EMPHASIS_GROUP, detect_emphasis_points, place_emphasis
+        if any(g.name == EMPHASIS_GROUP for g in groups):
+            _fade_ex = max(
+                0, min(_audible_end_ms(assignments, hierarchy), hierarchy.duration_ms - _FADE_MIN_MS)
+            )
+            _avoid = (
+                [m.time_ms for m in (hierarchy.crash_accents or [])] if config.crash_accents else []
+            )
+            _points = detect_emphasis_points(
+                story["moments"],
+                [a.section.start_ms for a in assignments],
+                hierarchy.duration_ms,
+                audible_start_ms=_audible_start_ms(hierarchy),
+                end_exclusion_ms=_fade_ex,
+                avoid_ms=_avoid,
+            )
+            _sw = variant_library.get("Shockwave Full Fast") if variant_library is not None else None
+            _on = effect_library.effects.get("On")
+            _emph = place_emphasis(
+                _points,
+                _derive_anchor_accent_palette(assignments),
+                dict(_sw.parameter_overrides) if _sw is not None else {},
+                on_xlights_id=_on.xlights_id if _on is not None else "On",
+            )
+            if _emph:
+                crash_effects.setdefault(EMPHASIS_GROUP, []).extend(_emph)
+                logger.info("emphasis accents: %d points, %d placements", len(_points), len(_emph))
 
     # 5e. Library images on Matrix/Mega Tree props, timed to lyric matches
     # (config.picture_effects), and 5e-2. Shadow Text word effects

@@ -365,6 +365,7 @@ class GenerationConfig:
     whole_house_composite: bool = True  # Energy-gated multi-layer accent on tier-1 BASE_All (spec: whole-house-composite)
     tier_selection: bool = True         # Energy/mood-driven single partition tier per section
     crash_accents: bool = True          # Rare whole-house Shockwave on 01_BASE_All_FADES at extreme percussive transients
+    emphasis_accents: bool = True       # Fork: stop-time dim / flash / color pop at story moments (src/generator/emphasis.py)
     picture_effects: bool = True        # Cycle catalog images (show_dir/Images) on matrix/tree props
     moving_head_effects: bool = True    # Gated reference-sequence moves + crash punch on DMX moving-head fixture groups
     # User-curated lyric keywords that trigger a Moving Head accent when

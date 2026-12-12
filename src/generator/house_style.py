@@ -71,6 +71,11 @@ class HouseStyle:
     pictures_on: list[str] = field(default_factory=list)
     # {"props": [...], "keep": [...]}: elements made only of these props keep only these effects.
     media_only: dict[str, Any] = field(default_factory=dict)
+    # {"props": [...], "color": name-or-hex, "level": 0-100}: props that never
+    # go dark. A whole-song steady On sits on the bottom row of the sequence,
+    # so the show's effects still play on top and it shows through wherever
+    # they are dark.
+    always_lit: dict[str, Any] = field(default_factory=dict)
     effects_by_shape: dict[str, dict[str, float]] = field(default_factory=dict)
     prop_effects: dict[str, dict[str, float]] = field(default_factory=dict)
     # Share of the final score that comes from the house-style table (0-1).
@@ -102,6 +107,7 @@ class HouseStyle:
             colors=dict(data.get("colors", {}) or {}),
             pictures_on=list(data.get("pictures_on", []) or []),
             media_only=dict(data.get("media_only", {}) or {}),
+            always_lit=dict(data.get("always_lit", {}) or {}),
             effects_by_shape={k: dict(v) for k, v in (data.get("effects_by_shape", {}) or {}).items()},
             prop_effects={k: dict(v) for k, v in (data.get("prop_effects", {}) or {}).items()},
             weight=float(rotation.get("weight", 0.25)),
@@ -346,6 +352,41 @@ def place_costumes(props: list, sections: list, duration_ms: int, style: HouseSt
                     submodel=part,
                 ))
         result[model] = out
+    return result
+
+
+def place_always_lit(props: list, duration_ms: int, style: HouseStyle | None) -> dict[str, list]:
+    """One whole-song steady On per always-lit prop (see HouseStyle.always_lit).
+
+    The writer sorts these props to the top of the element list, which xLights
+    renders underneath everything else (ModelBlending is on), so group effects
+    still play over the prop and this color shows wherever they are dark.
+    """
+    from src.generator.models import EffectPlacement
+
+    result: dict[str, list] = {}
+    if style is None or duration_ms <= 0:
+        return result
+    pats = list(style.always_lit.get("props") or [])
+    if not pats:
+        return result
+    color = str(style.always_lit.get("color") or "warm_white")
+    color = (style.colors.get("set") or {}).get(color, color)
+    if not color.startswith("#"):
+        color = "#FFE2B0"
+    level = str(int(max(1, min(100, int(style.always_lit.get("level", 100))))))
+    for prop in props:
+        name = getattr(prop, "name", None)
+        if not name or not style.matches(name, pats):
+            continue
+        result[name] = [EffectPlacement(
+            effect_name="On", xlights_id="On", model_or_group=name,
+            start_ms=0, end_ms=duration_ms,
+            parameters={"E_TEXTCTRL_Eff_On_Start": level, "E_TEXTCTRL_Eff_On_End": level},
+            color_palette=[color],
+        )]
+    if not result:
+        log.warning("always_lit: no layout props match %s", pats)
     return result
 
 

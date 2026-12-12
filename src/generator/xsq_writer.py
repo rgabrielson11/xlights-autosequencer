@@ -591,7 +591,16 @@ def write_xsq(
     # "All (put on bottom for FADES)" and places them at the END of the
     # DisplayElements/ElementEffects list, after every other model/group —
     # not with the rest of tier 01. They sort last here to match.
+    # Fork: always-lit props (house style) go FIRST -- the top of the element
+    # list renders underneath everything, so their steady base color shows
+    # only where the show's effects are dark.
+    from src.generator.house_style import load_house_style as _load_hs_for_order
+    _hs_order = _load_hs_for_order()
+    _always_lit_pats = list((_hs_order.always_lit.get("props") or [])) if _hs_order else []
+
     def _tier_sort_key(name: str) -> tuple[int, str]:
+        if _always_lit_pats and _hs_order.matches(name, _always_lit_pats):
+            return (-1, name)
         if name in ("01_BASE_All", "01_BASE_All_FADES"):
             return (100, name)
         if len(name) >= 2 and name[:2].isdigit():
