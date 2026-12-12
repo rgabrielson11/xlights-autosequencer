@@ -674,6 +674,61 @@ def build_song_story(
             "(no forced-aligned word marks)"
         )
 
+    # ── Step 15d: Lyric-driven verse/chorus split (fork addition) ────────────
+    # Long audio sections often hold a whole verse+chorus pass and all share
+    # one segmentino label, so the classifier calls each one "chorus". Timed
+    # lyrics show where the repeated chorus block starts and stops; split and
+    # relabel on that. See src/story/lyric_structure.py.
+    from src.story.lyric_structure import (
+        enabled as _lyric_structure_enabled,
+        refine_roles_from_lyrics,
+    )
+    if _lyric_structure_enabled() and lyric_line_marks:
+        _e_min = min(raw_scores) if raw_scores else 0
+        _e_range = (max(raw_scores) - _e_min) if raw_scores else 0
+
+        def _reprofile(sec: dict) -> None:
+            prof = profile_section(
+                int(round(sec["start"] * 1000)), int(round(sec["end"] * 1000)), hierarchy
+            )
+            char = prof["character"]
+            if _e_range > 0:
+                char["energy_score"] = int(min(100, max(0, round(
+                    (char["energy_score"] - _e_min) / _e_range * 100))))
+                char["energy_peak"] = int(min(100, max(0, round(
+                    (char["energy_peak"] - _e_min) / _e_range * 100))))
+            else:
+                char["energy_score"] = 50
+            sc = char["energy_score"]
+            char["energy_level"] = "low" if sc <= 33 else ("medium" if sc <= 66 else "high")
+            sec["character"] = char
+            sec["stems"] = prof["stems"]
+            sec["start_fmt"] = _fmt_time(sec["start"])
+            sec["end_fmt"] = _fmt_time(sec["end"])
+            lighting = map_lighting(sec["role"], char["energy_level"])
+            here = [m for m in moments if sec["start"] <= m["time"] < sec["end"]]
+            lighting["moment_count"] = len(here)
+            lighting["moment_pattern"] = _compute_moment_pattern(here)
+            sec["lighting"] = lighting
+
+        sections_out, _lyric_notes = refine_roles_from_lyrics(
+            sections_out,
+            [
+                {"t_ms": m.time_ms, "duration_ms": m.duration_ms, "text": m.label}
+                for m in lyric_line_marks
+            ],
+            reprofile=_reprofile,
+        )
+        if _lyric_notes:
+            for m in moments:
+                for sec in sections_out:
+                    if sec["start"] <= m["time"] < sec["end"]:
+                        m["section_id"] = sec["id"]
+                        break
+                else:
+                    if sections_out:
+                        m["section_id"] = sections_out[-1]["id"]
+
     # ── Assemble the complete story dict ──────────────────────────────────────
     story: dict = {
         "schema_version": SCHEMA_VERSION,
