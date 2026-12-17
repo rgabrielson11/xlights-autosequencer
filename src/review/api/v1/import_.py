@@ -129,11 +129,17 @@ def finalize_audio_import(
         save_library(lib)
         return {"created": False, "source_path_added": True, "song": existing}, 200
 
+    # Fork: normalize loudness and fix tags on the stored copy (audio_prep).
+    # song_id stays the hash of the original bytes so re-imports still dedup.
+    from src.review import audio_prep
+    audio_prep_report = audio_prep.prepare_import(stored_audio_path, filename)
+    meta_bytes = stored_audio_path.read_bytes()
+
     # Compute duration
-    duration_ms = _duration_ms(audio_bytes, ext)
+    duration_ms = _duration_ms(meta_bytes, ext)
 
     # Read ID3 tags
-    id3_title, id3_artist = _read_id3(audio_bytes)
+    id3_title, id3_artist = _read_id3(meta_bytes)
 
     title = id3_title or Path(filename).stem
     artist = id3_artist or None
@@ -156,6 +162,7 @@ def finalize_audio_import(
         "folder_id": folder_id,
         "imported_at": _now_iso(),
         "last_opened_at": None,
+        "audio_prep": audio_prep_report,
     }
 
     lib["songs"].append(song)

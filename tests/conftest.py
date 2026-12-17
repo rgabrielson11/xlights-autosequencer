@@ -213,3 +213,7 @@ def _house_style_off(monkeypatch):
     monkeypatch.setenv("XLIGHT_HOUSE_STYLE", "off")
     # Same for the show folder's Shaders/ check.
     monkeypatch.setenv("XLIGHT_SHADER_CHECK", "off")
+    # Fork: no loudness re-encode or MusicBrainz lookups during import tests
+    # (tests/unit/test_audio_prep.py calls those functions directly).
+    monkeypatch.setenv("XLIGHT_IMPORT_NORMALIZE", "off")
+    monkeypatch.setenv("XLIGHT_IMPORT_FIX_TAGS", "off")
