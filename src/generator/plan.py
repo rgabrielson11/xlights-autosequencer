@@ -356,6 +356,9 @@ def build_plan(
     model_names = [p.name for p in props]
     props_by_name = {p.name: p for p in effect_props}
     n_sections = max(len(assignments), 1)
+    # Fork: rank section energies for rhythm_roles' per-section density shift.
+    from src.generator import rhythm_roles as _rhythm_roles
+    _rhythm_roles.set_section_shifts(hierarchy, [a.section for a in assignments])
     for si, assignment in enumerate(assignments):
         section_cb = None
         if progress_cb is not None:
@@ -403,6 +406,14 @@ def build_plan(
         )
         for gname, placements in whole_house_composite.items():
             assignment.group_effects.setdefault(gname, []).extend(placements)
+
+    # 5a+. Fork: role-based rhythm (rhythm_roles) -- re-time back-to-back filler
+    # runs (every-beat Shockwaves, 1-beat textures) to kicks / bars / style.
+    from src.generator import rhythm_roles
+    if rhythm_roles.enabled():
+        _rr = sum(rhythm_roles.reshape_group_effects(a.group_effects, hierarchy, a.section) for a in assignments)
+        logger.info("rhythm roles: style=%s, rebuilt %d filler runs; section energy %s", rhythm_roles.song_style(hierarchy), _rr,
+                    ", ".join(f"{a.section.label}:{a.section.energy_score}" for a in assignments))
 
     # 5b. Singing faces + word-synced lyric text (config.vocal_words).
     # Song-scoped, not per-section — vocal regions derive from the word marks

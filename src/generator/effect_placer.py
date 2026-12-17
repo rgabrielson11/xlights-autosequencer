@@ -38,6 +38,7 @@ from src.generator.models import (
     frame_align,
     snap_fade_ms,
 )
+from src.generator import rhythm_roles
 from src.grouper.grouper import PowerGroup
 from src.grouper.layout import prop_type_for_display_as
 from src.themes.models import EffectLayer
@@ -2105,6 +2106,21 @@ def _place_effect_on_group(
     # reads as pulses instead of a constant backdrop.
     if group.tier == 1:
         duration_behavior = "sustained"
+    if duration_scaling and bar_parity is None and group.tier != 1 and duration_behavior != "sustained" and rhythm_roles.enabled():
+        _role = rhythm_roles.role_for(effect_def.name)
+        if _role is not None:
+            _rp = rhythm_roles.place(
+                _role, effect_def, group.name, section, hierarchy, params,
+                resolved_palette, layer.blend_mode, _make_placement,
+                align=frame_align, direction_cycle=direction_cycle,
+            )
+            if _rp:
+                if _role in ("chase", "texture"):
+                    if effect_def.min_duration_ms > 0:
+                        _rp = [p for p in _rp if p.end_ms - p.start_ms >= effect_def.min_duration_ms] or _rp
+                    for p in _rp:
+                        p.fade_in_ms, p.fade_out_ms = compute_scaled_fades(p.end_ms - p.start_ms)
+                return _rp
     if duration_scaling and bar_parity is None:
         if duration_behavior == "sustained":
             placements = [_make_placement(
