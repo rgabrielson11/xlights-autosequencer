@@ -734,9 +734,14 @@ def write_xsq(
                 all_placements, [(int(s.start_ms), int(s.end_ms)) for s in _secs],
                 list(((_hs_colors or _hs).colors.get("set") or {}).values()),
                 lambda n: _hs.matches(n, _others + _pats))
+        # Pictures and themes also reach a panel through groups that hold only panels.
+        _only = {g.name for g in plan.layout_groups or []
+                 if g.members and all(_hs.matches(m, _pats) for m in g.members)}
+        _video = any(p.effect_name == "Video" for n in _only | set(_names) for p in all_placements.get(n, []))
+        for _g in _only if not _video else ():
+            all_placements.pop(_g, None)
         for _m in _names:
-            _old = all_placements.get(_m, [])
-            if any(p.effect_name == "Video" for p in _old):
+            if _video:
                 continue
             _matrix.append(_m)
             all_placements[_m] = place_matrix(
@@ -783,6 +788,11 @@ def write_xsq(
             for _m in _matrix:
                 all_placements[_m] = all_placements.get(_m, []) + matrix_hits(
                     _m, [p for ps in plan.hit_effects.values() for p in ps])
+
+    if _matrix:
+        _used = {p.parameters.get("E_TEXTCTRL_Pictures_Filename") for ps in all_placements.values() for p in ps
+                 if p.effect_name == "Pictures"}
+        picture_media_elements = [e for e in picture_media_elements if e.get("path") in _used]
 
     # Build deduplication indexes and cache serialized strings per placement
     palette_index: dict[str, int] = {}
