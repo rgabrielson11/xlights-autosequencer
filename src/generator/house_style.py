@@ -71,6 +71,11 @@ class HouseStyle:
     pictures_on: list[str] = field(default_factory=list)
     # {"props": [...], "keep": [...]}: elements made only of these props keep only these effects.
     media_only: dict[str, Any] = field(default_factory=dict)
+    # {"group": name, "keep": [...]}: whole-house group for lyric hits, and
+    # elements that stay lit through their blackouts (see lyric_hits.py).
+    lyric_hits: dict[str, Any] = field(default_factory=dict)
+    # {"lanes": [{"props": [...], "as": kind}]}: order props join a quiet intro (intro_build.py).
+    intro_build: dict[str, Any] = field(default_factory=dict)
     # {"props": [...], "color": name-or-hex, "level": 0-100}: props that never
     # go dark. A whole-song steady On sits on the bottom row of the sequence,
     # so the show's effects still play on top and it shows through wherever
@@ -108,6 +113,8 @@ class HouseStyle:
             pictures_on=list(data.get("pictures_on", []) or []),
             media_only=dict(data.get("media_only", {}) or {}),
             always_lit=dict(data.get("always_lit", {}) or {}),
+            lyric_hits=dict(data.get("lyric_hits", {}) or {}),
+            intro_build=dict(data.get("intro_build", {}) or {}),
             effects_by_shape={k: dict(v) for k, v in (data.get("effects_by_shape", {}) or {}).items()},
             prop_effects={k: dict(v) for k, v in (data.get("prop_effects", {}) or {}).items()},
             weight=float(rotation.get("weight", 0.25)),

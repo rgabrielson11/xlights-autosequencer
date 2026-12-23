@@ -228,11 +228,21 @@ def build_plan(
             if ef["scale"] == "minor" and ef.get("key_strength", 0) > 0.6:
                 inferred_genre = "classical"  # minor key → favor darker themes
 
+    # Fork: change with the singing and on the beat (src/generator/phrasing.py).
+    if _house_style_for(config) is not None and hierarchy.beats:
+        from src.generator.intro_build import beat_grid
+        from src.generator.phrasing import align_sections, sung_lines
+        _sung = sung_lines(config.lyric_lines, config.vocal_words)
+        _grid = beat_grid([m.time_ms for m in hierarchy.beats.marks], hierarchy.duration_ms)
+        logger.info("phrasing: moved %d section boundaries, %d sung lines",
+                    align_sections(section_energies, _sung, _grid), len(_sung))
+
     # 3. Select themes
     assignments = select_themes(
         section_energies, theme_library, inferred_genre, inferred_occasion,
         scale=scale,
         base_variation_seed=config.variation_seed,
+        song_style=config.song_style,
     )
 
     # Apply theme overrides before deriving the anchor palette so the anchor
@@ -438,8 +448,14 @@ def build_plan(
         from src.generator.house_style import apply_motifs, break_long_holds, hold_cut_points
         _bar_times = [m.time_ms for m in (hierarchy.bars.marks if hierarchy.bars else [])]
         _beat_times = [m.time_ms for m in (hierarchy.beats.marks if hierarchy.beats else [])]
-        _cuts = hold_cut_points(config.lyric_lines, config.vocal_words, _beat_times, _bar_times,
+        from src.generator.intro_build import beat_grid
+        from src.generator.phrasing import align_time, beat_period, sung_lines
+        _sung = sung_lines(config.lyric_lines, config.vocal_words)
+        _grid = beat_grid(_beat_times, hierarchy.duration_ms)
+        _lines = [{"t_ms": a, "text": "x"} for a, _ in _sung] or config.lyric_lines
+        _cuts = hold_cut_points(_lines, config.vocal_words, _grid, _bar_times,
                                 hierarchy.duration_ms, _hs.max_hold_bars or 4)
+        _cuts = sorted({align_time(t, _sung, _grid, beat_period(_grid))[0] for t in _cuts})
         if _hs.max_hold_bars > 0:
             _n_split = sum(break_long_holds(a.group_effects, _cuts) for a in assignments)
             logger.info("house style: split %d long holds at %d change points", _n_split, len(_cuts))
@@ -770,7 +786,106 @@ def build_plan(
         logger.warning("[%s] %s", warning.code, warning.message)
 
     # 8. Assemble plan
+    # Fork: whole-house hits on lyric hooks, drops and driving beats.
+    hit_effects: dict[str, list] = {}
+    hit_dark: list = []
+    intro_effects: dict[str, list] = {}
+    build_spans: list = []
+    if config.lyric_hits and config.song_style:
+        from src.generator.lyric_hits import build_hit_plan, render_hits
+        from src.generator.song_style import colors_of
+        _hs_hits = _house_style_for(config)
+        _hit_group = (_hs_hits.lyric_hits.get("group") if _hs_hits else None) or "01_BASE_All_FADES"
+        _beats = [m.time_ms for m in hierarchy.beats.marks] if hierarchy.beats else []
+        _drums = [m.time_ms for m in (hierarchy.kick_hits or []) + (hierarchy.snare_hits or [])]
+        _voc = hierarchy.events.get("vocals") if hierarchy.events else None
+        _hp = build_hit_plan(
+            config.vocal_words, profile.title, [a.section for a in assignments], _beats, _drums,
+            sorted(m.time_ms for m in _voc.marks) if _voc else [],
+            [m.time_ms for m in hierarchy.ending_punches or []], hierarchy.duration_ms, config.song_style,
+            drum_curve=(hierarchy.energy_curves or {}).get("drums"),
+        )
+        # Quiet intros that climb, and breakdowns that slam back in, get a
+        # staged build instead (intro_build.py).
+        _style = config.song_style
+        if _hs_hits and _hs_hits.intro_build.get("lanes") and _style.get("build") is not False:
+            from src.generator.intro_build import detect_build, detect_rebuilds, place_build
+            _curves = hierarchy.energy_curves or {}
+            _mix, _level = _curves.get("full_mix"), _style.get("hits", "light")
+            _bars = [m.time_ms for m in hierarchy.bars.marks] if hierarchy.bars else []
+            _spans: list[tuple[int, int, int]] = []          # start, landing, lanes on at once
+            _intro = _style.get("build") or detect_build(_mix, _curves.get("drums"), _beats, _drums)
+            if _intro and _mix is not None:
+                _s, _land = int(_intro[0]), int(_intro[1])
+                if not _style.get("build"):
+                    # A shout just before the landing is the landing; else the bar line.
+                    _near = [t for t in _hp.shouts + _hp.hooks if _land - 4000 <= t <= _land + 3000]
+                    if _near:
+                        _land = min(_near)
+                    elif _bars:
+                        _b = min(_bars, key=lambda x: abs(x - _land))
+                        _land = _b if abs(_b - _land) <= 700 else _land
+                _spans.append((0 if _s < 3000 else _s, _land, 1))
+            if _level != "light" and _mix is not None:
+                _re = _style.get("rebuilds")
+                if _re is None:
+                    _re = detect_rebuilds(_mix, _curves.get("drums"), _curves.get("bass"), _bars, config.vocal_words,
+                                          after_ms=(_spans[0][1] + 4000) if _spans else 8000)
+                for _s, _land in _re:
+                    _sung_in = sum(1 for w in config.vocal_words or [] if _s <= w["start_ms"] < _land)
+                    _spans.append((int(_s), int(_land), 2 if _sung_in > 8 else 1))
+            _set = list(colors_of(_style).values())
+            if inferred_occasion != "general":
+                _set = list((_hs_hits.colors.get("set") or {}).values()) or _set
+            for _s, _land, _open in _spans:
+                _fx = place_build((_s, _land), _hs_hits.intro_build, [p.name for p in props], _mix, _beats, _set,
+                                  blackout=_level != "light", opening=_open)
+                if not _fx:
+                    continue
+                for _k, _v in _fx.items():
+                    intro_effects.setdefault(_k, []).extend(_v)
+                build_spans.append((_s, _land))
+                _hp.clear(_s, _land)
+                if _level != "light":
+                    if not any(abs(t - _land) < 600 for t in _hp.shouts + _hp.hooks):
+                        _hp.hooks = sorted(_hp.hooks + [_land])
+                    if _style.get("genre") == "edm" or _s > 8000:      # riser: white pulses into the drop
+                        _run = [t for t in _beats if _s < t < _land - 100][-9:-1]
+                        _hp.builds = sorted(_hp.builds + _run)
+        _hit_colors = list(colors_of(config.song_style).values())
+        if inferred_occasion != "general" and _hs_hits:
+            _hit_colors = list((_hs_hits.colors.get("set") or {}).values()) or _hit_colors
+        _hits, hit_dark = render_hits(
+            _hp, _beats, _drums, _hit_group, _hit_colors,
+            config.song_style.get("hits", "light"),
+            white=config.song_style.get("hit_colors") == "white",
+        )
+        if _hits:
+            hit_effects[_hit_group] = _hits
+        logger.info("lyric hits: %d shouts, %d hooks, %d drops, drives %s, %d placements",
+                    len(_hp.shouts), len(_hp.hooks), len(_hp.drops), _hp.drives, len(_hits))
+        logger.info("builds: %s", build_spans)
+
+    # Fork: where changes stay sharp; everything else cross-fades (phrasing.soften).
+    from src.generator.intro_build import beat_grid
+    from src.generator.phrasing import sharp_points, sung_lines as _sung_lines
+    soft_beats = beat_grid([m.time_ms for m in hierarchy.beats.marks], hierarchy.duration_ms) if hierarchy.beats else []
+    sharp = sharp_points(
+        [a.section for a in assignments], hit_dark,
+        [m.time_ms for m in (hierarchy.kick_hits or []) + (hierarchy.snare_hits or [])],
+        [t for span in build_spans for t in span if t > 0])
+
     return SequencePlan(
+        soft_beats=soft_beats if _hs is not None else [],
+        sharp_points=sharp,
+        matrix_mode=config.matrix_mode,
+        bar_times=[int(m.time_ms) for m in hierarchy.bars.marks] if hierarchy.bars else [],
+        sung_lines=_sung_lines(config.lyric_lines, config.vocal_words) if _hs is not None else [],
+        song_style=config.song_style,
+        hit_effects=hit_effects,
+        hit_dark=hit_dark,
+        intro_effects=intro_effects,
+        build_spans=build_spans,
         song_profile=profile,
         sections=assignments,
         layout_groups=groups,

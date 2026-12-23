@@ -49,6 +49,7 @@ def run(
     story_path: Optional[Path | str] = None,
     progress_cb: Optional[Callable[[str, float], None]] = None,
     variation_seed: Optional[int] = None,
+    matrix_mode: Optional[str] = None,
 ) -> bytes:
     """Run the generator deterministically and return .xsq bytes.
 
@@ -176,7 +177,7 @@ def run(
                               title_override=title_override, artist_override=artist_override,
                               vocal_diarization=vocal_diarization,
                               story_path=Path(story_path) if story_path else None,
-                              progress_cb=progress_cb)
+                              progress_cb=progress_cb, matrix_mode=matrix_mode)
     except GeneratorError:
         raise
     except Exception as exc:
@@ -192,6 +193,7 @@ def _run_pipeline(
     lyrics: Optional[list[dict]] = None,
     words: Optional[list[dict]] = None,
     phonemes: Optional[list[dict]] = None,
+    matrix_mode: Optional[str] = None,
     genre: str = "pop",
     occasion: str = "general",
     video_path: Optional[Path | str] = None,
@@ -272,6 +274,13 @@ def _run_pipeline(
             title_override=title_override,
             artist_override=artist_override,
         )
+        from src.generator.matrix_show import pick_mode
+        config.matrix_mode = pick_mode(matrix_mode)
+
+        # Fork: colors, themes and lyric hits that suit this song.
+        from src.generator.song_style import get_song_style, lyrics_text
+        config.song_style = get_song_style(
+            audio_path, title_override or audio_path.stem, artist_override, lyrics_text(lyrics, words))
 
         # Re-seed after config construction (which may trigger path resolution calls)
         random.seed(seed)

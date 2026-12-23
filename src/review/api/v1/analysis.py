@@ -271,9 +271,21 @@ def _smart_default_theme_ids(
         theme_library = load_theme_library(
             effect_library=effect_library, variant_library=variant_library,
         )
+        # Fork: narrow themes to the ones that suit the song's lyrics/genre.
+        song_style = None
+        if occasion == "general" and song_id:
+            from src.generator.song_style import get_song_style, lyrics_text
+            _song = next((s for s in load_library().get("songs", []) if s.get("song_id") == song_id), {})
+            _sess = load_session(song_id) or {}
+            _text = (lyrics_text((story or {}).get("lyrics")) or lyrics_text(_sess.get("lyrics"), _sess.get("words")))
+            # Before the first save there may be no lyrics yet; wait for them
+            # rather than saving a style judged on the title alone.
+            if _text or _sess:
+                song_style = get_song_style(
+                    (_song.get("source_paths") or [None])[0], _song.get("title"), _song.get("artist"), _text)
         selected = select_themes(
             section_energies, theme_library, genre, occasion, scale=scale,
-            base_variation_seed=_song_seed(song_id),
+            base_variation_seed=_song_seed(song_id), song_style=song_style,
         )
 
         catalog_ids = {t["theme_id"] for t in _load_themes()}

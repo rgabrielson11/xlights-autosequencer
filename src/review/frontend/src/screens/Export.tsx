@@ -133,6 +133,24 @@ export function Export({ song, layoutId, layoutXmlPath, onExportComplete }: Expo
     }
   }
 
+  // Fork: show folders the backend can save + render into ([] = not set up).
+  const [shows, setShows] = useState<string[]>([]);
+  const [publishShow, setPublishShow] = useState('');
+  const [matrixMode, setMatrixMode] = useState('');
+  const [publishNote, setPublishNote] = useState<{ ok: boolean; text: string } | null>(null);
+  useEffect(() => {
+    fetch('/api/v1/shows')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((body) => {
+        if (!Array.isArray(body?.shows)) return;
+        setShows(body.shows);
+        if (body.matrix_mode) setMatrixMode(body.matrix_mode);
+        if (body.last && body.shows.includes(body.last)) setPublishShow(body.last);
+        if (body.error) setPublishNote({ ok: false, text: body.error });
+      })
+      .catch(() => {});
+  }, []);
+
   const isThemed = song.status === 'themed';
   const hasLayout = layoutId != null && layoutXmlPath != null;
 
@@ -165,6 +183,7 @@ export function Export({ song, layoutId, layoutXmlPath, onExportComplete }: Expo
   async function handleRender(rerandomize = false) {
     setError(null);
     setOutputPath(null);
+    setPublishNote(null);
     setExporting(true);
     setStageOrder(RENDER_STAGES);
     setStageStatus({});
@@ -186,6 +205,8 @@ export function Export({ song, layoutId, layoutXmlPath, onExportComplete }: Expo
           format: 'xsq',
           include_extra_timing: includeExtraTiming,
           ...(rerandomize ? { reroll: true } : {}),
+          ...(matrixMode ? { matrix_mode: matrixMode } : {}),
+          ...(publishShow ? { publish_show: publishShow } : {}),
         }),
       });
       const body = await res.json();
@@ -213,6 +234,14 @@ export function Export({ song, layoutId, layoutXmlPath, onExportComplete }: Expo
             pushLog({ text: `✓ done · ${elapsedSec()}`, kind: 'ok' });
             pushLog({ text: `  → ${data.output_path}`, kind: 'ok' });
             setOutputPath(data.output_path);
+            if (data.published) {
+              const p = data.published;
+              setPublishNote(
+                p.render_error
+                  ? { ok: false, text: `${p.saved ? `Saved to ${p.saved}, but not rendered` : 'Not saved'}: ${p.render_error}` }
+                  : { ok: true, text: `Saved and rendered in ${p.saved}. Ready to open in xLights.` },
+              );
+            }
             setProgressPct(100);
             onExportComplete?.(data.output_path);
             setExporting(false);
@@ -356,6 +385,47 @@ export function Export({ song, layoutId, layoutXmlPath, onExportComplete }: Expo
         />
         Include Onsets/Chords timing tracks
       </label>
+
+      {shows.length > 0 && (
+        <label
+          data-testid="publish-show"
+          style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12,
+                   fontSize: 13, color: 'var(--color-text-muted, #888)' }}
+        >
+          Save and render in show folder
+          <select
+            value={publishShow}
+            onChange={(e) => setPublishShow(e.target.value)}
+            disabled={exporting}
+          >
+            <option value="">Don't save (download only)</option>
+            {shows.map((s) => <option key={s} value={s}>{s}</option>)}
+          </select>
+        </label>
+      )}
+      {matrixMode && (
+        <label
+          data-testid="matrix-mode"
+          style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12,
+                   fontSize: 13, color: 'var(--color-text-muted, #888)' }}
+        >
+          Matrix panel shows
+          <select
+            value={matrixMode}
+            onChange={(e) => setMatrixMode(e.target.value)}
+            disabled={exporting}
+          >
+            <option value="effects">Effects that match the show</option>
+            <option value="pictures">Pictures and GIFs</option>
+          </select>
+        </label>
+      )}
+      {publishNote && (
+        <p data-testid="publish-note" className={publishNote.ok ? undefined : styles.error}
+           style={{ fontSize: 13, marginBottom: 12 }}>
+          {publishNote.text}
+        </p>
+      )}
 
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
         <button

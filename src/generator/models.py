@@ -288,6 +288,20 @@ class SequencePlan:
     # groups aren't part of layout_groups at all (see grouper.generate_groups),
     # so there's no per-section tier for them to ride on.
     moving_head_effects: dict[str, list[EffectPlacement]] = field(default_factory=dict)
+    # Fork: per-song style and whole-house hits, applied last by xsq_writer.
+    # hit_dark holds (start_ms, end_ms) spans where the rest of the house goes black.
+    song_style: Optional[dict] = None
+    hit_effects: dict[str, list[EffectPlacement]] = field(default_factory=dict)
+    hit_dark: list = field(default_factory=list)
+    # Staged builds: replace everything inside build_spans [(start_ms, end_ms)].
+    intro_effects: dict[str, list[EffectPlacement]] = field(default_factory=dict)
+    build_spans: list = field(default_factory=list)
+    # Beats for cross-fade length ([] = leave changes as placed) and the moments that stay sharp.
+    soft_beats: list = field(default_factory=list)
+    sharp_points: list = field(default_factory=list)
+    sung_lines: list = field(default_factory=list)
+    matrix_mode: str = "pictures"
+    bar_times: list = field(default_factory=list)
     # Pre-write diagnostics from plan_validator.validate_plan(), populated by
     # build_plan() just before this SequencePlan is constructed. See
     # PlanWarning's docstring — informational only in V1.
@@ -365,6 +379,9 @@ class GenerationConfig:
     whole_house_composite: bool = True  # Energy-gated multi-layer accent on tier-1 BASE_All (spec: whole-house-composite)
     tier_selection: bool = True         # Energy/mood-driven single partition tier per section
     crash_accents: bool = True          # Rare whole-house Shockwave on 01_BASE_All_FADES at extreme percussive transients
+    song_style: Optional[dict] = None   # Fork: per-song palette/genre/hook words (src/generator/song_style.py)
+    matrix_mode: str = "effects"        # Fork: Matrix panel plays "effects" or "pictures" (src/generator/matrix_show.py)
+    lyric_hits: bool = True             # Fork: whole-house white hits on hooks, drops, driving beats (src/generator/lyric_hits.py)
     emphasis_accents: bool = True       # Fork: stop-time dim / flash / color pop at story moments (src/generator/emphasis.py)
     picture_effects: bool = True        # Cycle catalog images (show_dir/Images) on matrix/tree props
     moving_head_effects: bool = True    # Gated reference-sequence moves + crash punch on DMX moving-head fixture groups

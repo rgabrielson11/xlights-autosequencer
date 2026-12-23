@@ -21,6 +21,7 @@ def select_themes(
     occasion: str,
     scale: str | None = None,
     base_variation_seed: int = 0,
+    song_style: dict | None = None,
 ) -> list[SectionAssignment]:
     """Select a theme for each song section based on mood, genre, and occasion.
 
@@ -40,6 +41,9 @@ def select_themes(
     same section-mood sequence get different theme lineups. Generation
     derives it from the audio hash (``generator_runner._derive_seed``);
     the microscope tool pins it for deterministic measurement runs.
+
+    ``song_style`` (fork, see song_style.py) narrows each mood's pool to the
+    themes whose colors suit the song. Only applied to "general" themes.
     """
     assignments: list[SectionAssignment] = []
     prev_theme_name: str | None = None
@@ -56,6 +60,7 @@ def select_themes(
             prev_theme_name, label_theme_map,
             mood_override=effective_mood,
             selection_seed=base_variation_seed,
+            song_style=song_style,
         )
 
         # Use global section index as variation seed so every section cycles
@@ -90,6 +95,7 @@ def _select_for_section(
     label_theme_map: dict[str, Theme],
     mood_override: str | None = None,
     selection_seed: int = 0,
+    song_style: dict | None = None,
 ) -> Theme:
     """Select a theme for a single section with fallback broadening."""
     # If this section type was already assigned a theme, reuse it
@@ -102,6 +108,9 @@ def _select_for_section(
     for attempt_genre, attempt_occasion in _fallback_sequence(genre, occasion):
         candidates = _query_themes(theme_library, mood, attempt_genre, attempt_occasion)
         if candidates:
+            if song_style and occasion == "general":
+                from src.generator.song_style import rank_themes
+                candidates = rank_themes(candidates, song_style)
             theme = _pick_avoiding_adjacent(candidates, prev_theme_name, selection_seed)
             label_theme_map[section.label] = theme
             return theme

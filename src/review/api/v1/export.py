@@ -23,7 +23,7 @@ from flask import Response, jsonify, request, send_file, stream_with_context
 from . import api_v1
 from .layout import get_committed_layout
 from src.paths import get_committed_networks_xml_path
-from src.review.storage.library import load_library
+from src.review.storage.library import load_library, save_library
 from src.review.storage.assignments import load_session
 
 
@@ -87,7 +87,9 @@ def _run_export(state: "_ExportState", song: dict, session: dict,
                 genre: str = "pop", occasion: str = "general",
                 include_extra_timing: bool = True,
                 vocal_diarization: bool = False,
-                variation_seed: int | None = None) -> None:
+                variation_seed: int | None = None,
+                publish_show: str | None = None,
+                matrix_mode: str | None = None) -> None:
     """Run the export in a background thread."""
     try:
         state.push({"stage": "building_plan", "progress": 0.1})
@@ -209,6 +211,7 @@ def _run_export(state: "_ExportState", song: dict, session: dict,
             story_path=story_path,
             progress_cb=_placement_progress,
             variation_seed=variation_seed,
+            matrix_mode=matrix_mode,
         )
 
         state.push({"stage": "writing_xsq", "progress": 0.9})
@@ -217,11 +220,30 @@ def _run_export(state: "_ExportState", song: dict, session: dict,
         output_path = str(Path(tmp_dir) / (destination_name or "output.xsq"))
         Path(output_path).write_bytes(xsq_bytes)
 
+        # Fork: save into the chosen show folder and render the .fseq there.
+        saved = None
+        if publish_show:
+            from .publish import publish
+            state.push({"stage": "saving_and_rendering", "progress": 0.92,
+                        "detail": f"saving to {publish_show}, then rendering in xLights"})
+            try:
+                saved = publish(publish_show, Path(output_path).name, Path(output_path), Path(audio_path))
+            except RuntimeError as exc:
+                saved = {"render_error": str(exc)}
+            if saved.get("render_error"):
+                detail = ("saved, but not rendered: " if saved.get("saved") else "not saved: ") + saved["render_error"]
+            else:
+                detail = f"saved {saved['saved']} and rendered {saved['fseq']} in {saved['seconds']}s"
+                if saved.get("backup"):
+                    detail += f" (previous version in Backup/{saved['backup']})"
+            state.push({"stage": "saving_and_rendering", "progress": 0.99, "detail": detail})
+
         with state.lock:
             state.output_path = output_path
             state.status = "done"
 
         state.push({
+            "published": saved,
             "stage": "done",
             "output_path": output_path,
             "bytes": len(xsq_bytes),
@@ -289,6 +311,19 @@ def start_export(song_id: str):
     default_name = Path(source_path).stem if source_path else song.get("title", song_id)
     destination_name = body.get("destination_name", f"{default_name}_AI.xsq")
 
+    publish_show = body.get("publish_show") or None
+    if publish_show and publish_show != (lib.get("preferences") or {}).get("publish_show"):
+        lib.setdefault("preferences", {})["publish_show"] = publish_show
+        save_library(lib)
+
+    # Fork: Matrix panel plays "effects" (default) or "pictures"; the choice sticks.
+    matrix_mode = body.get("matrix_mode")
+    if matrix_mode not in ("effects", "pictures"):
+        matrix_mode = (lib.get("preferences") or {}).get("matrix_mode") or "effects"
+    elif matrix_mode != (lib.get("preferences") or {}).get("matrix_mode"):
+        lib.setdefault("preferences", {})["matrix_mode"] = matrix_mode
+        save_library(lib)
+
     # Dashboard-wide genre/occasion preferences steer auto theme selection
     # for sections without a user override ("pop"/"general" = generator
     # defaults when unset).
@@ -321,6 +356,7 @@ def start_export(song_id: str):
         target=_run_export,
         args=(state, song, session, layout, destination_name, fmt, genre, occasion,
               include_extra_timing, vocal_diarization, variation_seed),
+        kwargs={"matrix_mode": matrix_mode, **({"publish_show": publish_show} if publish_show else {})},
         daemon=True,
     )
     t.start()

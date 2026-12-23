@@ -603,6 +603,8 @@ def write_xsq(
             return (-1, name)
         if name in ("01_BASE_All", "01_BASE_All_FADES"):
             return (100, name)
+        if name in plan.hit_effects:
+            return (101, name)
         if len(name) >= 2 and name[:2].isdigit():
             return (int(name[:2]), name)
         return (99, name)
@@ -690,7 +692,17 @@ def write_xsq(
     # Fork: snap every effect color to the show's house color set.
     from src.generator.house_style import apply_house_colors, load_house_style
     _hs = load_house_style()
-    apply_house_colors(all_placements, _hs)
+    # Fork: a song style (lyrics/genre) brings its own colors, except on
+    # holiday shows, which keep the house set.
+    _hs_colors = _hs
+    if plan.song_style and (plan.song_profile.occasion or "general") == "general":
+        from dataclasses import replace as _dc_replace
+        from src.generator.house_style import HouseStyle
+        from src.generator.song_style import colors_of
+        if colors_of(plan.song_style):
+            _hs_colors = _dc_replace(_hs or HouseStyle(), colors={
+                **((_hs.colors if _hs else None) or {}), "set": colors_of(plan.song_style), "warm_white": "white"})
+    apply_house_colors(all_placements, _hs_colors)
     from src.generator.house_style import strip_media_only
     strip_media_only(all_placements, getattr(plan, "layout_groups", None) or [], _hs)
 
@@ -698,6 +710,79 @@ def write_xsq(
     # (accent layer 1 is meant to play simultaneously over base layer 0).
     for group_name in all_placements:
         all_placements[group_name] = _remove_overlaps_per_layer(all_placements[group_name])
+
+    # Fork: staged builds replace whatever was placed there.
+    if plan.intro_effects and plan.build_spans:
+        from src.generator.lyric_hits import black_out
+        _keep = (list(_hs.always_lit.get("props") or []) + list(_hs.costumes) + list(_hs.lyric_hits.get("keep") or [])) if _hs else []
+        black_out(all_placements, plan.build_spans, lambda n: bool(_hs) and _hs.matches(n, _keep))
+        for name, placements in plan.intro_effects.items():
+            all_placements[name] = placements + all_placements.get(name, [])
+        all_placements = {k: all_placements[k] for k in sorted(all_placements, key=_tier_sort_key)}
+
+    # Fork: the panel plays effects in the show's colors instead of pictures.
+    _matrix: list[str] = []
+    if plan.matrix_mode == "effects" and _hs is not None and plan.soft_beats:
+        from src.generator.costume_themes import section_colors
+        from src.generator.matrix_show import place_matrix
+        _pats = list(_hs.media_only.get("props") or [])
+        _others = (list(_hs.always_lit.get("props") or []) + list(_hs.costumes)) if _hs else []
+        _names = [n for n in dict.fromkeys(plan.models or []) if _hs.matches(n, _pats)]
+        _secs = [a.section for a in plan.sections]
+        if _names and _secs:
+            _cols = section_colors(
+                all_placements, [(int(s.start_ms), int(s.end_ms)) for s in _secs],
+                list(((_hs_colors or _hs).colors.get("set") or {}).values()),
+                lambda n: _hs.matches(n, _others + _pats))
+        for _m in _names:
+            _old = all_placements.get(_m, [])
+            if any(p.effect_name == "Video" for p in _old):
+                continue
+            _matrix.append(_m)
+            all_placements[_m] = place_matrix(
+                _m, _secs, _cols, plan.bar_times, plan.soft_beats, plan.sung_lines,
+                int(plan.song_profile.duration_ms), plan.build_spans, plan.sections[0].variation_seed)
+        logger.info("matrix: effects on %s", _matrix)
+
+    # Fork: ordinary changes cross-fade; big moments stay sharp.
+    if plan.soft_beats:
+        from src.generator.phrasing import settle, soften
+        _fixed = (list(_hs.always_lit.get("props") or []) + list(_hs.costumes)) if _hs else []
+        _n_moved = settle(all_placements, plan.sung_lines, plan.soft_beats, plan.sharp_points,
+                          lambda n: n.startswith("01_BASE_All") or (bool(_hs) and _hs.matches(n, _fixed)))
+        logger.info("phrasing: %d mid-line hand-overs moved", _n_moved)
+        _n_soft = soften(all_placements, plan.sharp_points, plan.soft_beats,
+                         lambda n: n.startswith("01_BASE_All") or (bool(_hs) and _hs.matches(n, _fixed)))
+        logger.info("phrasing: %d cross-fades, %d sharp moments", _n_soft, len(plan.sharp_points))
+
+    # Fork: singing props wear Christmas colors or the show's own (costume_themes.py).
+    if _hs is not None and _hs.costumes:
+        from src.generator.costume_themes import apply_costume_themes
+        logger.info("costumes: %s", apply_costume_themes(
+            all_placements, _hs, list(((_hs_colors or _hs).colors.get("set") or {}).values()),
+            plan.song_profile.occasion or "general", plan.song_style,
+            [a.section for a in plan.sections], int(plan.song_profile.duration_ms), plan.sharp_points))
+
+    # Fork: whole-house lyric hits go on last, over a blacked-out house.
+    if plan.hit_effects:
+        from src.generator.lyric_hits import black_out
+        _keep = list(_hs.always_lit.get("props") or []) + list(_hs.costumes) + [k for k in _hs.lyric_hits.get("keep") or [] if k not in _matrix] if _hs else []
+        black_out(all_placements, plan.hit_dark, lambda n: bool(_hs) and _hs.matches(n, _keep), ease_ms=600)
+        for group_name, placements in plan.hit_effects.items():
+            if group_name in all_placements:
+                # Shared with ordinary accents: put the hits on a layer in front.
+                top = min((p.layer for p in all_placements[group_name]), default=0)
+                for p in placements:
+                    p.layer = top - 1
+                all_placements[group_name] = all_placements[group_name] + placements
+            else:
+                all_placements[group_name] = list(placements)
+
+        if _matrix:
+            from src.generator.matrix_show import matrix_hits
+            for _m in _matrix:
+                all_placements[_m] = all_placements.get(_m, []) + matrix_hits(
+                    _m, [p for ps in plan.hit_effects.values() for p in ps])
 
     # Build deduplication indexes and cache serialized strings per placement
     palette_index: dict[str, int] = {}

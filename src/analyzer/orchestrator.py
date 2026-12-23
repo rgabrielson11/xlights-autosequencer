@@ -287,7 +287,15 @@ def _format_duration(ms: int) -> str:
 
 # ── Main orchestrator ─────────────────────────────────────────────────────────
 
-def run_orchestrator(
+def run_orchestrator(audio_path: str, *args, **kwargs) -> "HierarchyResult":
+    """Fork: run (or load) the analysis, then fit its beats to the audio (steady_grid.py)."""
+    result = _run_orchestrator(audio_path, *args, **kwargs)
+    from src.analyzer.steady_grid import apply_steady_grid
+    apply_steady_grid(result, audio_path)
+    return result
+
+
+def _run_orchestrator(
     audio_path: str,
     fresh: bool = False,
     dry_run: bool = False,
