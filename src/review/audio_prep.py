@@ -2,7 +2,8 @@
 
 Runs on the app's stored copy of a song (state dir), right after import:
 
-1. Loudness: two-pass EBU R128 (ffmpeg loudnorm) to XLIGHT_IMPORT_TARGET_LUFS
+1. Loudness: EBU R128 measurement, then plain gain + peak limiter (never
+   loudnorm's own processing, which can mute a second or more) to XLIGHT_IMPORT_TARGET_LUFS
    (default -11, matching Robert's existing show audio) with a -1 dBTP ceiling.
    Songs already within 1 LU of the target with a safe peak are left alone.
    The file keeps its name and format; the untouched original is kept beside
@@ -109,14 +110,15 @@ def normalize_in_place(path: Path) -> dict:
     tmp = path.with_name(f"{path.stem}.normtmp{path.suffix}")
     tp = TRUE_PEAK_MP3 if path.suffix.lower() == ".mp3" else TRUE_PEAK
 
-    def encode(linear: bool) -> dict:
-        af = (f"loudnorm=I={target}:TP={tp}:LRA=11:measured_I={before['input_i']}:"
-              f"measured_TP={before['input_tp']}:measured_LRA={before['input_lra']}:"
-              f"measured_thresh={before['input_thresh']}:offset={before['target_offset']}:"
-              f"linear={'true' if linear else 'false'}")
+    rate = int(info.get("sample_rate") or 44100)
+
+    def encode(gain: float) -> dict:
+        # The limiter runs oversampled so peaks between samples are caught too.
+        af = (f"volume={gain:.2f}dB,aresample={rate * 4},"
+              f"alimiter=limit={10 ** (tp / 20):.4f}:attack=5:release=50:level=disabled,aresample={rate}")
         cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", str(src),
                "-map", "0:a:0", "-map", "0:v?", "-c:v", "copy", "-map_metadata", "0",
-               "-af", af, "-ar", str(info.get("sample_rate") or 44100)] + _codec_args(path, info) + [str(tmp)]
+               "-af", af, "-ar", str(rate)] + _codec_args(path, info) + [str(tmp)]
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=900)
         if r.returncode != 0 or not tmp.exists():
             tmp.unlink(missing_ok=True)
@@ -124,13 +126,13 @@ def normalize_in_place(path: Path) -> dict:
         os.replace(tmp, path)
         return measure(path)
 
-    # Linear (plain gain) keeps the dynamics; when the peak ceiling stops it
-    # short of the target, redo with loudnorm's dynamic mode.
-    after = encode(linear=True)
-    mode = "linear"
-    if abs(after["input_i"] - target) > TOLERANCE_LU:
-        after = encode(linear=False)
-        mode = "dynamic"
+    original = measure(src)
+    gain = target - original["input_i"]
+    after = encode(gain)
+    mode = "gain"
+    if target - after["input_i"] > TOLERANCE_LU:     # the limiter took some back: push once more
+        after = encode(gain + min(4.0, target - after["input_i"]))
+        mode = "gain+limit"
     rep.update(changed=True, mode=mode, after_lufs=round(after["input_i"], 1),
                after_tp=round(after["input_tp"], 1), backup=str(backup))
     return rep
